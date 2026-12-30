@@ -3,7 +3,8 @@
 11 automation systems built with **n8n**, **Telegram bots**, **Google Sheets / Apps Script**, and public APIs. Each project folder contains the sanitized n8n workflow JSON, the Apps Script code (when used), and setup notes.
 
 Portfolio: https://youssef-automation.pages.dev/  
-LinkedIn: https://www.linkedin.com/in/youssef-mohamed-467b72366/
+LinkedIn: https://www.linkedin.com/in/youssef-mohamed-467b72366/  
+CV: [Youssef_Mohamed_CV.pdf](Youssef_Mohamed_CV.pdf)
 
 | # | Project | Demo | What it does |
 |---|---|---|---|

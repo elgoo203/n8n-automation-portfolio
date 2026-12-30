@@ -1,0 +1,88 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R /F2 5 0 R >> >> /Contents 6 0 R >>
+endobj
+4 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>
+endobj
+6 0 obj
+<< /Length 5252 >>
+stream
+BT
+/F2 20 Tf 1 0 0 1 42 788.0 Tm (YOUSSEF MOHAMED) Tj
+/F2 13 Tf 1 0 0 1 42 769.0 Tm (AI Automation Engineer) Tj
+/F1 9 Tf 1 0 0 1 42 757.0 Tm (Giza, Egypt | +20 115 964 1033 | youssefmohamed8178@gmail.com) Tj
+/F1 9 Tf 1 0 0 1 42 745.0 Tm (Portfolio: youssef-automation.pages.dev | GitHub: github.com/elgoo203/n8n-automation-portfolio) Tj
+/F1 9 Tf 1 0 0 1 42 728.0 Tm (LinkedIn: linkedin.com/in/youssef-mohamed-467b72366) Tj
+/F2 11 Tf 1 0 0 1 42 714.0 Tm (SUMMARY) Tj
+/F1 9.5 Tf 1 0 0 1 42 702.5 Tm (Fourth-year Information Systems student and AI Automation Engineer building end-to-end workflow) Tj
+/F1 9.5 Tf 1 0 0 1 42 691.0 Tm (automation with n8n, APIs, webhooks and Telegram bots. Eleven systems built and running, eight) Tj
+/F1 9.5 Tf 1 0 0 1 42 679.5 Tm (of them with live bots you can try. Systems include CRM lead follow-up, bookings, orders,) Tj
+/F1 9.5 Tf 1 0 0 1 42 668.0 Tm (support tickets and service monitoring, with Google Sheets / Apps Script for data recording and) Tj
+/F1 9.5 Tf 1 0 0 1 42 650.5 Tm (stats, error handling and owner alerts. Currently studying networking, programming and AI.) Tj
+/F2 11 Tf 1 0 0 1 42 636.5 Tm (TECHNICAL SKILLS) Tj
+/F1 9.5 Tf 1 0 0 1 42 625.0 Tm (- Automation \(n8n\): multi-step workflows, webhook and schedule triggers, branching logic, error) Tj
+/F1 9.5 Tf 1 0 0 1 42 612.5 Tm (workflows, owner alerts) Tj
+/F1 9.5 Tf 1 0 0 1 42 601.0 Tm (- APIs & webhooks: connecting separate systems, pulling data from free/keyless APIs, Apps) Tj
+/F1 9.5 Tf 1 0 0 1 42 588.5 Tm (Script endpoints) Tj
+/F1 9.5 Tf 1 0 0 1 42 576.0 Tm (- Telegram bots: guided customer flows, polite off-topic handling, owner-only /stats commands) Tj
+/F1 9.5 Tf 1 0 0 1 42 564.5 Tm (- Data: Google Sheets as a lightweight database \(menus, orders, leads, bookings, tickets\) with) Tj
+/F1 9.5 Tf 1 0 0 1 42 552.0 Tm (Apps Script logic) Tj
+/F1 9.5 Tf 1 0 0 1 42 540.5 Tm (- Networking & programming: Cisco Networking Academy fundamentals, Packet Tracer topologies,) Tj
+/F1 9.5 Tf 1 0 0 1 42 528.0 Tm (CS50x foundations) Tj
+/F1 9.5 Tf 1 0 0 1 42 516.5 Tm (- Tools: n8n \(self-hosted\), Google Sheets / Apps Script, Telegram BotFather, Cisco Packet) Tj
+/F1 9.5 Tf 1 0 0 1 42 499.0 Tm (Tracer, GitHub) Tj
+/F2 11 Tf 1 0 0 1 42 485.0 Tm (PROJECTS - 11 SYSTEMS, 8 LIVE BOTS TO TRY) Tj
+/F1 9.5 Tf 1 0 0 1 42 473.5 Tm (- Forge - Smart Assistant: Rule-based \(keyword-intent, not LLM\) assistant for automation) Tj
+/F1 9.5 Tf 1 0 0 1 42 462.0 Tm (services: lead capture to Google Sheets, hot-lead alerts, polite off-topic replies. Try:) Tj
+/F1 9.5 Tf 1 0 0 1 42 449.5 Tm (t.me/youssef_forge_ai_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 438.0 Tm (- Lawhati - Painting Orders: Photo/description orders, sizes and prices \(medium EGP 400, large) Tj
+/F1 9.5 Tf 1 0 0 1 42 425.5 Tm (EGP 800\), 50% deposit flow, Sheets orders and owner stats. Try: t.me/lawhati_orders_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 414.0 Tm (- Restaurant Orders: Customer order form, menu pricing plus delivery, cash on delivery, kitchen) Tj
+/F1 9.5 Tf 1 0 0 1 42 401.5 Tm (Telegram alerts, orders logged to Sheets.) Tj
+/F1 9.5 Tf 1 0 0 1 42 390.0 Tm (- Uptime Monitor: Checks 6 services every 5 minutes, one incident alert after 2 consecutive) Tj
+/F1 9.5 Tf 1 0 0 1 42 377.5 Tm (failures, recovery downtime, daily report, owner-only /status.) Tj
+/F1 9.5 Tf 1 0 0 1 42 366.0 Tm (- Wake Up - Morning Assistant: Daily 08:00 Cairo brief: weather, prayer times, USD/EUR and gold) Tj
+/F1 9.5 Tf 1 0 0 1 42 353.5 Tm (in EGP, Bitcoin, tech news, service status. 23 nodes, free keyless APIs.) Tj
+/F1 9.5 Tf 1 0 0 1 42 342.0 Tm (- Booking Assistant: Clinic bookings with no double-booking, confirmation, reminder 2 hours) Tj
+/F1 9.5 Tf 1 0 0 1 42 329.5 Tm (before, cancellation, Sheets and stats. Try: t.me/youssef_booking_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 318.0 Tm (- CRM Lead Follow-up: Lead capture with hot/warm/cold classification, follow-ups after 1 and 3) Tj
+/F1 9.5 Tf 1 0 0 1 42 305.5 Tm (days, reply tracking, owner stats. Try: t.me/youssef_crm_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 294.0 Tm (- Study Reminder: Send an exam and date in Arabic; saved to Sheets with a reminder one day) Tj
+/F1 9.5 Tf 1 0 0 1 42 281.5 Tm (before. Try: t.me/youssef_study_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 270.0 Tm (- Support Tickets: Open, track and close tickets with priorities, delayed-reply alerts and) Tj
+/F1 9.5 Tf 1 0 0 1 42 257.5 Tm (owner stats. Try: t.me/youssef_support_tickets_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 246.0 Tm (- Telegram Store: Product catalog and orders with delivery fee, cash on delivery, Sheets) Tj
+/F1 9.5 Tf 1 0 0 1 42 233.5 Tm (recording and stats. Try: t.me/youssef_store_orders_bot) Tj
+/F1 9.5 Tf 1 0 0 1 42 222.0 Tm (- Invoices & Expenses: Log expenses by message, categories and monthly summary, Sheets) Tj
+/F1 9.5 Tf 1 0 0 1 42 204.5 Tm (recording and stats. Try: t.me/youssef_expenses_bot) Tj
+/F2 11 Tf 1 0 0 1 42 190.5 Tm (EDUCATION) Tj
+/F1 9.5 Tf 1 0 0 1 42 179.0 Tm (Higher Institute for Specific Studies - Information Systems, fourth-year student, Egypt.) Tj
+/F1 9.5 Tf 1 0 0 1 42 167.5 Tm (Coursework and self-study: Cisco Networking Academy \(Networking Basics; Getting Started with) Tj
+/F1 9.5 Tf 1 0 0 1 42 155.0 Tm (Cisco Packet Tracer\); edX CS50x Introduction to Computer Science.) Tj
+ET
+endstream
+endobj
+xref
+0 7
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000251 00000 n 
+0000000321 00000 n 
+0000000396 00000 n 
+trailer
+<< /Size 7 /Root 1 0 R >>
+startxref
+5700
+%%EOF
