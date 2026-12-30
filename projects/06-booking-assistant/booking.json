@@ -1,0 +1,301 @@
+{
+  "name": "Booking Assistant — مساعد حجوزات عيادة النور",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## مساعد حجوزات عيادة النور (ديمو)\nكشف 300 / متابعة 150 / تحاليل 200، منع حجز مكرر، تذكير قبل المعاد بساعتين (workflow التذكير).\nقبل التشغيل: 1) انشر Apps Script نسخة الحجوزات (نفس الرابط)\n2) اعمل Credential باسم Booking Bot وحط التوكن، واربطها بعقد التليجرام هنا وفي التذكير\n3) انشر الـworkflowين. /stats لصاحب العيادة بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-booking-setup",
+      "name": "Sticky Note — Booking Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-booking-bot",
+      "name": "Telegram Trigger — Booking Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Booking Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "booking-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-booking-test-(post)",
+      "name": "Webhook — Booking Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nlet msg = item.message || item;\nlet body = item.body || {};\nlet source = 'telegram';\nlet chatId, text = '';\nif (body && (body.chat_id || body.text)) {\n  source = 'test';\n  chatId = String(body.chat_id || 'test-chat');\n  text = String(body.text || '');\n} else {\n  chatId = String((msg.chat && msg.chat.id) || '');\n  text = String(msg.text || '');\n}\nreturn [{ json: { source, chat_id: chatId, text: text.trim() } }];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nconst OWNER = 'YOUR_TELEGRAM_CHAT_ID';\nconst SERVICES = { 'كشف': 300, 'متابعة': 150, 'تحاليل': 200 };\nconst SLOTS = ['10:00','11:00','12:00','13:00','17:00','18:00','19:00','20:00'];\nconst input = $input.first().json;\nconst chatId = String(input.chat_id || '');\nconst text = String(input.text || '').trim();\nconst lower = text.toLowerCase();\n\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'booking', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) {\n    return { ok: false, error: String((e && (e.code || e.message)) || e) };\n  }\n}\nconst call = (action, extra) => script.call(this, action, extra);\n\nfunction cairoDate(offsetDays) {\n  const d = new Date(Date.now() + (offsetDays || 0) * 86400000);\n  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo',\n    year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);\n}\nfunction parseDate(t) {\n  if (/بعد\\s*بكرة|بعد\\s*بكره/.test(t)) return cairoDate(2);\n  if (/بكرة|بكره|غدا|غدًا/.test(t)) return cairoDate(1);\n  if (/النهاردة|النهارده|اليوم|انهاردة/.test(t)) return cairoDate(0);\n  let m = t.match(/(\\d{4})-(\\d{1,2})-(\\d{1,2})/);\n  if (m) return m[1] + '-' + m[2].padStart(2,'0') + '-' + m[3].padStart(2,'0');\n  m = t.match(/(\\d{1,2})[\\/\\-](\\d{1,2})(?:[\\/\\-](\\d{4}))?/);\n  if (m) {\n    const year = m[3] || cairoDate(0).slice(0,4);\n    return year + '-' + m[2].padStart(2,'0') + '-' + m[1].padStart(2,'0');\n  }\n  return '';\n}\nfunction parseSlot(t) {\n  const m = t.match(/(\\d{1,2})(?::(\\d{2}))?/);\n  if (!m) return '';\n  let h = parseInt(m[1], 10);\n  const min = m[2] || '00';\n  if (/مساء|م\\b|pm/i.test(t) && h < 12) h += 12;\n  if (h >= 1 && h <= 8 && SLOTS.includes(String(h + 12).padStart(2,'0') + ':' + min)) h += 12;\n  const slot = String(h).padStart(2,'0') + ':' + min;\n  return SLOTS.includes(slot) ? slot : '';\n}\n\n// Session: sheet-backed, in-memory fallback until script version is deployed.\nconst mem = globalThis.__bookingSessions || (globalThis.__bookingSessions = {});\nconst memBookings = globalThis.__bookingTaken || (globalThis.__bookingTaken = []);\nlet session = mem[chatId] || null;\nlet scriptReady = true;\nconst got = await call('getBookingSession', { chat_id: chatId });\nif (got && got.ok) {\n  if (got.session) {\n    let data = {};\n    try { data = JSON.parse(got.session.data_json || '{}'); } catch (e) {}\n    session = { step: got.session.step || 'idle', data };\n  } else if (!session) session = { step: 'idle', data: {} };\n} else {\n  scriptReady = false;\n  if (!session) session = { step: 'idle', data: {} };\n}\nasync function saveSession() {\n  mem[chatId] = session;\n  await call('setBookingSession', { chat_id: chatId, step: session.step, data: session.data });\n}\nasync function clearSession() {\n  delete mem[chatId];\n  session = { step: 'idle', data: {} };\n  await call('clearBookingSession', { chat_id: chatId });\n}\nasync function takenSlots(date) {\n  const res = await call('getBookings', { date });\n  if (res && res.ok && Array.isArray(res.bookings)) {\n    return res.bookings.filter(b => String(b.status) === 'confirmed')\n      .map(b => String(b.time_slot));\n  }\n  return memBookings.filter(b => b.date === date && b.status === 'confirmed')\n    .map(b => b.time_slot);\n}\nasync function askTime(date) {\n  const taken = await takenSlots(date);\n  const free = SLOTS.filter(s => !taken.includes(s));\n  if (!free.length) return null;\n  return 'المواعيد المتاحة يوم ' + date + ':\\n' + free.join(' — ')\n    + '\\nاكتب الوقت اللي يناسبك (مثال: ' + free[0] + ').';\n}\n\nconst WELCOME = 'أهلًا بيك في عيادة النور 🏥\\nأنا مساعد الحجوزات.\\n\\n'\n  + 'الخدمات: كشف 300 جنيه — متابعة 150 جنيه — تحاليل 200 جنيه.\\n'\n  + 'المواعيد يوميًا: ' + SLOTS.join('، ') + '.\\n\\n'\n  + 'اكتب /book عشان تحجز، و/prices للأسعار، و/mybookings لحجوزاتك.';\nconst PRICES_TEXT = 'أسعار عيادة النور 🏥\\nكشف: 300 جنيه\\nمتابعة: 150 جنيه\\nتحاليل: 200 جنيه\\n\\n'\n  + 'المواعيد: ' + SLOTS.join('، ') + '\\nاكتب /book للحجز.';\n\nlet reply = '', alertText = '', bookingInfo = null;\nconst cmd = lower.split(/\\s+/)[0].replace(/@.*$/, '');\n\nif (cmd === '/start') {\n  reply = WELCOME;\n} else if (cmd === '/prices') {\n  reply = PRICES_TEXT;\n} else if (cmd === '/stats') {\n  if (chatId !== OWNER) {\n    reply = 'الأمر ده لصاحب العيادة بس.';\n  } else {\n    const res = await call('getBookingStats', {});\n    if (res && res.ok && res.stats) {\n      const s = res.stats;\n      const svc = Object.keys(s.by_service || {}).map(k => k + ': ' + s.by_service[k]).join('، ') || 'لا يوجد';\n      const st = Object.keys(s.by_status || {}).map(k => k + ': ' + s.by_status[k]).join('، ') || 'لا يوجد';\n      reply = '📊 إحصائيات الحجوزات\\nإجمالي الحجوزات: ' + s.total_bookings\n        + '\\nحسب الخدمة: ' + svc + '\\nالحالات: ' + st\n        + '\\nالنهاردة: ' + s.today + ' — بكرة: ' + s.tomorrow\n        + '\\nإيراد المؤكدة: ' + s.revenue_confirmed + ' جنيه';\n    } else {\n      reply = 'مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر نسخة الحجوزات).';\n    }\n  }\n} else if (cmd === '/mybookings') {\n  const res = await call('getBookings', { chat_id: chatId });\n  const mine = (res && res.ok && Array.isArray(res.bookings)) ? res.bookings\n    : memBookings.filter(b => String(b.chat_id) === chatId);\n  if (mine.length) {\n    reply = 'حجوزاتك في عيادة النور:\\n' + mine.slice(-10).map(b =>\n      '• ' + b.booking_id + ' — ' + b.service + ' — ' + b.date + ' الساعة '\n      + b.time_slot + ' — الحالة: ' + b.status).join('\\n');\n  } else {\n    reply = 'لسه معندكش حجوزات. اكتب /book لأول حجز.';\n  }\n} else if (cmd === '/cancel') {\n  if (session.step !== 'idle') {\n    await clearSession();\n    reply = 'اتلغى الحجز الحالي. اكتب /book لو عايز تبدأ من جديد.';\n  } else {\n    const res = await call('getBookings', { chat_id: chatId, status: 'confirmed' });\n    const mine = (res && res.ok && Array.isArray(res.bookings)) ? res.bookings\n      : memBookings.filter(b => String(b.chat_id) === chatId && b.status === 'confirmed');\n    const last = mine[mine.length - 1];\n    if (last) {\n      await call('updateBooking', { booking_id: last.booking_id, updates: { status: 'cancelled' } });\n      const mb = memBookings.find(b => b.booking_id === last.booking_id);\n      if (mb) mb.status = 'cancelled';\n      reply = 'اتلغى حجزك ' + last.booking_id + ' (' + last.service + ' يوم '\n        + last.date + ' الساعة ' + last.time_slot + ').';\n      alertText = '❌ إلغاء حجز\\nرقم الحجز: ' + last.booking_id + '\\nالخدمة: ' + last.service\n        + '\\nاليوم: ' + last.date + ' الساعة ' + last.time_slot + '\\nchat_id: ' + chatId;\n    } else {\n      reply = 'معندكش حجز مؤكد يتلغي. اكتب /book للحجز.';\n    }\n  }\n} else if (cmd === '/book' || (session.step === 'idle' && /(احجز|حجز|موعد|معاد)/.test(text))) {\n  session = { step: 'await_service', data: {} };\n  await saveSession();\n  reply = 'تمام 🏥 اختار الخدمة:\\nكشف — 300 جنيه\\nمتابعة — 150 جنيه\\nتحاليل — 200 جنيه\\nاكتب اسم الخدمة.';\n} else if (session.step === 'await_service') {\n  let service = '';\n  if (/كشف/.test(text)) service = 'كشف';\n  else if (/متابعة|متابعه/.test(text)) service = 'متابعة';\n  else if (/تحاليل|تحليل/.test(text)) service = 'تحاليل';\n  if (!service) {\n    reply = 'اختار خدمة من دول: كشف (300)، متابعة (150)، تحاليل (200).';\n  } else {\n    session.data.service = service;\n    session.data.price = SERVICES[service];\n    session.step = 'await_date';\n    await saveSession();\n    reply = service + ' بـ' + SERVICES[service] + ' جنيه. تحب تحجز امتى؟\\nاكتب: النهاردة، بكرة، بعد بكرة، أو تاريخ زي 2026-12-30.';\n  }\n} else if (session.step === 'await_date') {\n  const date = parseDate(text);\n  if (!date) {\n    reply = 'اكتب اليوم: النهاردة، بكرة، بعد بكرة، أو تاريخ زي 2026-12-30.';\n  } else if (date < cairoDate(0)) {\n    reply = 'التاريخ ده عدى. اختار يوم من النهاردة وطالع.';\n  } else {\n    const msg = await askTime(date);\n    if (!msg) {\n      reply = 'يوم ' + date + ' كله محجوز. اختار يوم تاني.';\n    } else {\n      session.data.date = date;\n      session.step = 'await_time';\n      await saveSession();\n      reply = msg;\n    }\n  }\n} else if (session.step === 'await_time') {\n  const slot = parseSlot(text);\n  if (!slot) {\n    reply = 'اكتب وقت من المواعيد دي: ' + SLOTS.join('، ');\n  } else {\n    const taken = await takenSlots(session.data.date);\n    if (taken.includes(slot)) {\n      const msg = await askTime(session.data.date);\n      reply = 'المعاد ده محجوز. ' + (msg || 'اختار يوم تاني بـ/book.');\n    } else {\n      session.data.time_slot = slot;\n      session.step = 'await_name';\n      await saveSession();\n      reply = 'يوم ' + session.data.date + ' الساعة ' + slot + '. اسمك إيه؟';\n    }\n  }\n} else if (session.step === 'await_name') {\n  if (!text) reply = 'اكتب اسمك عشان نكمل.';\n  else {\n    session.data.customer_name = text;\n    session.step = 'await_phone';\n    await saveSession();\n    reply = 'رقم موبايلك؟';\n  }\n} else if (session.step === 'await_phone') {\n  const digits = text.replace(/[^0-9]/g, '');\n  if (digits.length < 10) reply = 'اكتب رقم موبايل صحيح (10 أرقام على الأقل).';\n  else {\n    session.data.phone = text;\n    session.step = 'await_confirm';\n    await saveSession();\n    const d = session.data;\n    reply = 'راجع حجزك:\\nالخدمة: ' + d.service + ' — ' + d.price + ' جنيه\\n'\n      + 'اليوم: ' + d.date + ' الساعة ' + d.time_slot + '\\n'\n      + 'الاسم: ' + d.customer_name + '\\nالموبايل: ' + d.phone + '\\n\\n'\n      + 'اكتب «تأكيد» لتثبيت الحجز، أو /cancel للإلغاء.';\n  }\n} else if (session.step === 'await_confirm') {\n  if (/تأكيد|تاكيد|confirm|تمام|موافق/.test(lower)) {\n    const d = session.data;\n    const bookingId = 'BK-' + Date.now().toString(36).toUpperCase();\n    const booking = {\n      booking_id: bookingId, time: new Date().toISOString(), chat_id: chatId,\n      customer_name: d.customer_name || '', phone: d.phone || '',\n      service: d.service || '', date: d.date || '', time_slot: d.time_slot || '',\n      status: 'confirmed', notes: '', reminded: false,\n    };\n    const res = await call('addBooking', { booking });\n    if (res && res.ok === false && res.error === 'slot_taken') {\n      session.step = 'await_time';\n      await saveSession();\n      const msg = await askTime(d.date);\n      reply = 'للأسف المعاد اتحجز قبل تأكيدك. ' + (msg || 'اختار يوم تاني بـ/book.');\n    } else {\n      const recorded = !!(res && res.ok && res.recorded);\n      if (!recorded) memBookings.push(booking);\n      bookingInfo = Object.assign({}, booking, { price: d.price, recorded });\n      reply = 'تم تأكيد حجزك ✅\\nرقم الحجز: ' + bookingId\n        + '\\nالخدمة: ' + booking.service + ' — ' + d.price + ' جنيه'\n        + '\\nاليوم: ' + booking.date + ' الساعة ' + booking.time_slot\n        + '\\nهنبعتلك تذكير قبل المعاد بساعتين. للإلغاء اكتب /cancel.';\n      alertText = '🏥 حجز جديد في عيادة النور\\nرقم الحجز: ' + bookingId\n        + '\\nالعميل: ' + booking.customer_name + '\\nالموبايل: ' + booking.phone\n        + '\\nالخدمة: ' + booking.service + ' — ' + d.price + ' جنيه'\n        + '\\nاليوم: ' + booking.date + ' الساعة ' + booking.time_slot\n        + '\\nchat_id: ' + chatId\n        + (recorded ? '\\nاتسجل في الشيت ✅' : '\\n⚠️ لسه متسجلش في الشيت (نشر سكربت الحجوزات مطلوب)');\n      await clearSession();\n    }\n  } else {\n    reply = 'اكتب «تأكيد» لتثبيت الحجز، أو /cancel للإلغاء.';\n  }\n} else if (/سعر|بكام|الأسعار|الاسعار/.test(text)) {\n  reply = PRICES_TEXT;\n} else if (/سلام|أهلا|اهلا|هاي|مرحبا/.test(text)) {\n  reply = WELCOME;\n} else {\n  reply = 'أهلًا بيك 👋 أنا مساعد حجوزات عيادة النور، أقدر أساعدك تحجز كشف أو متابعة أو تحاليل وتعرف الأسعار والمواعيد. '\n    + 'سؤالك خارج تخصصي. اكتب /book للحجز أو /prices للأسعار.';\n}\n\nreturn [{ json: {\n  source: input.source, chat_id: chatId, reply,\n  alert_text: alertText, has_alert: !!alertText,\n  booking: bookingInfo, step: session.step, script_ready: scriptReady,\n} }];\n"
+      },
+      "id": "code-—-booking-conversation",
+      "name": "Code — Booking Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-to-customer-(booking-bot)",
+      "name": "Telegram — Reply to Customer (Booking Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Booking Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,booking:$json.booking,alert_text:$json.alert_text,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.has_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-has-owner-alert",
+      "name": "IF — Has Owner Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-owner-(wake-up-bot)",
+      "name": "Telegram — Alert Owner (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Booking Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Booking Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Booking Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Booking Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Has Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply to Customer (Booking Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Owner (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

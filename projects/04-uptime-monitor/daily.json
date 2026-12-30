@@ -1,0 +1,138 @@
+{
+  "name": "Uptime Monitor — التقرير اليومي",
+  "nodes": [
+    {
+      "id": "25088094-14e3-4f93-a15c-edb14aeeebe7",
+      "name": "Daily 9am",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "79ab2923-85d4-48e7-a876-1da7b96cd21a",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "a3937c6f-238c-4cb5-a66d-c3f10aa09d83",
+      "name": "Run Now Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "uptime-daily-now",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "de799b52-6e69-4789-835f-40f446bab306",
+      "name": "Build Daily Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        80
+      ],
+      "parameters": {
+        "jsCode": "\nconst SCRIPT_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst MONITOR_KEY = 'YOUR_MONITOR_KEY';\nconst helpers = this.helpers;\nasync function scriptCall(payload) {\n  const data = await helpers.httpRequest({\n    method: 'POST', url: SCRIPT_URL, json: true, timeout: 60000,\n    headers: { 'Content-Type': 'application/json' },\n    body: Object.assign({ source: 'uptime-monitor', key: MONITOR_KEY }, payload)\n  });\n  if (!data.ok) throw new Error('Apps Script: ' + (data.error || 'unknown'));\n  return data;\n}\n\nconst state = await scriptCall({ action: 'getState' });\nconst since = Date.now() - 24 * 3600 * 1000;\nconst checks = (state.checks || []).filter(c => new Date(c.time).getTime() >= since);\nconst byService = {};\nchecks.forEach(c => {\n  byService[c.service] = byService[c.service] || { total: 0, ok: 0, ms: 0 };\n  const b = byService[c.service];\n  b.total++;\n  if (String(c.ok).toUpperCase() === 'TRUE') b.ok++;\n  b.ms += Number(c.response_ms) || 0;\n});\nconst names = Object.keys(byService);\nif (!names.length) return [{ json: { text: '📈 التقرير اليومي: لسه مفيش فحوصات في آخر 24 ساعة.' } }];\nlet totalAll = 0, okAll = 0, slowest = null;\nconst lines = ['📈 التقرير اليومي (آخر 24 ساعة):'];\nfor (const name of names) {\n  const b = byService[name];\n  totalAll += b.total; okAll += b.ok;\n  const avg = Math.round(b.ms / b.total);\n  if (!slowest || avg > slowest.avg) slowest = { name, avg };\n  lines.push('• ' + name + ': uptime ' + (100 * b.ok / b.total).toFixed(1) +\n    '% (' + b.ok + '/' + b.total + ')، متوسط الرد ' + avg + 'ms');\n}\nlines.push('الإجمالي: uptime ' + (100 * okAll / totalAll).toFixed(1) + '%');\nlines.push('🐢 أبطأ خدمة: ' + slowest.name + ' (متوسط ' + slowest.avg + 'ms)');\nreturn [{ json: { text: lines.join('\\n') } }];\n"
+      }
+    },
+    {
+      "id": "37898dc1-b3f1-420c-a142-e5084d9ef0b0",
+      "name": "Send Daily Report",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        80
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 9am": {
+      "main": [
+        [
+          {
+            "node": "Build Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Build Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Now Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Daily Report": {
+      "main": [
+        [
+          {
+            "node": "Send Daily Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

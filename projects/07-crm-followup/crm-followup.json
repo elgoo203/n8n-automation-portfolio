@@ -1,0 +1,120 @@
+{
+  "name": "CRM — متابعة بعد يوم و3 أيام",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "daily-10am-cairo",
+      "name": "Daily 10am Cairo",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "crm-followup-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-—-followup-test-(post)",
+      "name": "Webhook — Followup Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'crm', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) { return { ok: false, error: String((e && (e.code || e.message)) || e) }; }\n}\nconst call = (action, extra) => script.call(this, action, extra);\n// Test webhook may pass {now: ISO} to simulate time passing.\nconst item = $input.first() ? $input.first().json : {};\nconst nowMs = (item && item.body && item.body.now)\n  ? Date.parse(item.body.now) : Date.now();\nconst res = await call('getCrmLeads', {});\nconst leads = (res && res.ok && Array.isArray(res.leads)) ? res.leads : [];\nconst out = [];\nconst DAY = 86400000;\nfor (const l of leads) {\n  const status = String(l.status || 'new');\n  if (!['new', 'followup1'].includes(status)) continue;\n  const created = Date.parse(String(l.time));\n  if (!created) continue;\n  const age = nowMs - created;\n  const f1 = l.followup1_sent === true || String(l.followup1_sent) === 'TRUE';\n  const f2 = l.followup2_sent === true || String(l.followup2_sent) === 'TRUE';\n  if (!f2 && age >= 3 * DAY) {\n    await call('updateCrmLead', { lead_id: l.lead_id, updates: {\n      followup2_sent: true, status: 'followup2',\n      last_contact: new Date(nowMs).toISOString() } });\n    out.push({ json: { chat_id: String(l.chat_id), lead_id: l.lead_id, stage: 2,\n      text: 'أهلًا بيك 👋 بنفكرك بطلبك بخصوص ' + l.interest + '. '\n        + 'لو لسه مهتم رد علينا هنا وهنكلمك على طول، ولو الموضوع اتأجل مفيش مشكلة.' } });\n  } else if (!f1 && age >= DAY) {\n    await call('updateCrmLead', { lead_id: l.lead_id, updates: {\n      followup1_sent: true, status: 'followup1',\n      last_contact: new Date(nowMs).toISOString() } });\n    out.push({ json: { chat_id: String(l.chat_id), lead_id: l.lead_id, stage: 1,\n      text: 'أهلًا بيك 👋 وصلنا اهتمامك بـ' + l.interest + ' امبارح. '\n        + 'تحب نكلمك النهاردة ونشرحلك التفاصيل؟ رد علينا هنا.' } });\n  }\n}\nreturn out;\n"
+      },
+      "id": "code-—-find-due-followups",
+      "name": "Code — Find Due Followups",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-send-followup-(crm-bot)",
+      "name": "Telegram — Send Followup (CRM Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "CRM Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 10am Cairo": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Due Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Followup Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Due Followups",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Find Due Followups": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Send Followup (CRM Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

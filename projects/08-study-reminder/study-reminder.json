@@ -1,0 +1,120 @@
+{
+  "name": "Study Reminder — تذكير قبل الامتحان بيوم",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "daily-9am-cairo",
+      "name": "Daily 9am Cairo",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-reminder-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-—-study-reminder-test-(post)",
+      "name": "Webhook — Study Reminder Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL='https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'; const KEY='YOUR_MONITOR_KEY';\nconst item=$input.first().json; const body=item.body||{};\nasync function script(action,extra){try{const res=await this.helpers.httpRequest({method:'POST',url:APPS_URL,json:true,timeout:20000,body:Object.assign({source:'study',key:KEY,action},extra||{})});return (typeof res==='string')?JSON.parse(res):res;}catch(e){return {ok:false,error:String((e&&(e.code||e.message))||e)};}}\nconst call=(a,e)=>script.call(this,a,e);\nfunction cairoDate(d){return new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(d);}\nfunction addDays(iso,n){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}\nconst now=body.now?new Date(body.now):new Date();\nconst tomorrow=addDays(cairoDate(now),1);\nconst res=await call('getExams',{});\nif(!(res&&res.ok&&Array.isArray(res.exams)))return [];\nconst due=res.exams.filter(e=>String(e.status||'scheduled')==='scheduled'\n &&String(e.exam_date).slice(0,10)===tomorrow\n &&!(e.reminder_sent===true||String(e.reminder_sent)==='TRUE'));\nconst out=[];\nfor(const e of due){\n await call('updateExam',{exam_id:e.exam_id,updates:{reminder_sent:true}});\n out.push({json:{chat_id:String(e.chat_id),exam_id:e.exam_id,subject:e.subject,exam_date:tomorrow,\n  text:'⏰ تذكير مذاكرة\\nبكرة امتحان '+e.subject+' ('+tomorrow+').\\nراجع أهم النقط النهاردة، ونام بدري. بالتوفيق 💪'}});\n}\nreturn out;\n"
+      },
+      "id": "code-—-exams-tomorrow",
+      "name": "Code — Exams Tomorrow",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-send-reminder-(study-bot)",
+      "name": "Telegram — Send Reminder (Study Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        600,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Study Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 9am Cairo": {
+      "main": [
+        [
+          {
+            "node": "Code — Exams Tomorrow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Study Reminder Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Exams Tomorrow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Exams Tomorrow": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Send Reminder (Study Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

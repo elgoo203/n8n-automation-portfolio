@@ -1,0 +1,118 @@
+{
+  "name": "Support — تنبيه تأخير الرد",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "hourly-check",
+      "name": "Hourly Check",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-delay-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-—-delay-test-(post)",
+      "name": "Webhook — Delay Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nconst OWNER = 'YOUR_TELEGRAM_CHAT_ID';\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'support', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) { return { ok: false, error: String((e && (e.code || e.message)) || e) }; }\n}\nconst call = (action, extra) => script.call(this, action, extra);\n// Test webhook may pass {now: ISO} to simulate time passing.\n// Delayed = no owner reply yet: high priority after 1h, others after 4h.\nconst item = $input.first() ? $input.first().json : {};\nconst nowMs = (item && item.body && item.body.now)\n  ? Date.parse(item.body.now) : Date.now();\nconst res = await call('getTickets', {});\nconst tickets = (res && res.ok && Array.isArray(res.tickets)) ? res.tickets : [];\nconst out = [];\nconst HOUR = 3600000;\nconst PRIO_AR = { high: 'عالية 🔴', medium: 'متوسطة 🟡', low: 'عادية 🟢' };\nfor (const t of tickets) {\n  if (String(t.status) === 'closed') continue;\n  const replied = t.owner_replied === true || String(t.owner_replied) === 'TRUE';\n  const alerted = t.delay_alert_sent === true || String(t.delay_alert_sent) === 'TRUE';\n  if (replied || alerted) continue;\n  const created = Date.parse(String(t.time));\n  if (!created) continue;\n  const limit = String(t.priority) === 'high' ? HOUR : 4 * HOUR;\n  const age = nowMs - created;\n  if (age < limit) continue;\n  // Mark before sending so the alert never repeats.\n  await call('updateTicket', { ticket_id: t.ticket_id,\n    updates: { delay_alert_sent: true } });\n  out.push({ json: { chat_id: OWNER, ticket_id: t.ticket_id,\n    text: '⏰ تذكرة دعم متأخر الرد عليها\\nرقم التذكرة: ' + t.ticket_id\n      + '\\nالاسم: ' + t.name + '\\nالموبايل: ' + t.phone\n      + '\\nالنوع: ' + t.category + ' — الأولوية: ' + (PRIO_AR[t.priority] || t.priority)\n      + '\\nالمشكلة: ' + t.description\n      + '\\nعدى عليها ' + Math.round(age / HOUR) + ' ساعة من غير رد.' } });\n}\nreturn out;\n"
+      },
+      "id": "code-—-find-delayed-tickets",
+      "name": "Code — Find Delayed Tickets",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-owner-delay-(wake-up-bot)",
+      "name": "Telegram — Alert Owner Delay (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Hourly Check": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Delayed Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Delay Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Delayed Tickets",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Find Delayed Tickets": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Owner Delay (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

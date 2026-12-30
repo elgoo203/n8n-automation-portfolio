@@ -1,0 +1,301 @@
+{
+  "name": "Support — تذاكر دعم وأولويات",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## تذاكر دعم (ديمو)\nتذكرة: اسم/موبايل/نوع/وصف/أولوية → رقم TKT وحالة → تنبيه مالك، وتنبيه تأخير رد (workflow التأخير).\nقبل التشغيل: 1) انشر Apps Script نسخة الدعم (نفس الرابط، بعد نسخة CRM)\n2) اعمل Credential باسم Support Bot وحط التوكن، واربطها بعقد التليجرام هنا\n3) انشر الـworkflowين. /stats و/tickets و/close للمالك بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-support-setup",
+      "name": "Sticky Note — Support Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-support-bot",
+      "name": "Telegram Trigger — Support Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Support Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "support-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-support-test-(post)",
+      "name": "Webhook — Support Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nlet msg = item.message || item;\nlet body = item.body || {};\nlet source = 'telegram';\nlet chatId, text = '', fromId = '';\nif (body && (body.chat_id || body.text)) {\n  source = 'test';\n  chatId = String(body.chat_id || 'test-chat');\n  fromId = String(body.from_id || body.chat_id || '');\n  text = String(body.text || '');\n} else {\n  chatId = String((msg.chat && msg.chat.id) || '');\n  fromId = String((msg.from && msg.from.id) || '');\n  text = String(msg.text || '');\n}\nreturn [{ json: { source, chat_id: chatId, from_id: fromId, text: text.trim() } }];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nconst OWNER = 'YOUR_TELEGRAM_CHAT_ID';\nconst input = $input.first().json;\nconst chatId = String(input.chat_id || '');\nconst fromId = String(input.from_id || chatId);\nconst text = String(input.text || '').trim();\nconst lower = text.toLowerCase();\n\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'support', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) {\n    return { ok: false, error: String((e && (e.code || e.message)) || e) };\n  }\n}\nconst call = (action, extra) => script.call(this, action, extra);\n\n// In-memory fallback until the Support Apps Script version is deployed.\nconst mem = ($getWorkflowStaticData('global').supportSessions =\n  $getWorkflowStaticData('global').supportSessions || {});\nconst memTickets = ($getWorkflowStaticData('global').supportTickets =\n  $getWorkflowStaticData('global').supportTickets || []);\n\nlet scriptReady = true;\nlet session = mem[chatId] || null;\nconst sres = await call('getSupportSession', { chat_id: chatId });\nif (sres && sres.ok) {\n  if (sres.session) {\n    let data = {};\n    try { data = JSON.parse(sres.session.data_json || '{}'); } catch (e) {}\n    session = { step: sres.session.step || 'idle', data };\n  }\n} else {\n  scriptReady = false;\n  if (!session) session = { step: 'idle', data: {} };\n}\nif (!session) session = { step: 'idle', data: {} };\nasync function saveSession() {\n  mem[chatId] = session;\n  await call('setSupportSession', { chat_id: chatId, step: session.step, data: session.data });\n}\nasync function clearSession() {\n  delete mem[chatId];\n  session = { step: 'idle', data: {} };\n  await call('clearSupportSession', { chat_id: chatId });\n}\n\nconst WELCOME = 'أهلًا بيك 👋 أنا مساعد الدعم.\\n'\n  + 'لو عندك مشكلة أو استفسار افتح تذكرة وهنرد عليك هنا.\\n\\n'\n  + 'اكتب /new لفتح تذكرة جديدة، و/mytickets لمتابعة تذاكرك.';\nconst CATEGORIES = [\n  { key: 'مشكلة تقنية', re: /تقنية|تقني|عطل|مش شغال|خطأ|ايرور|error/i },\n  { key: 'حساب', re: /حساب|دخول|باسورد|كلمة سر|تسجيل/ },\n  { key: 'دفع', re: /دفع|فلوس|فاتورة|اشتراك|خصم|استرداد/ },\n  { key: 'طلب عام', re: /عام|استفسار|سؤال|طلب/ },\n];\nconst PRIO_AR = { high: 'عالية 🔴', medium: 'متوسطة 🟡', low: 'عادية 🟢' };\nconst STATUS_AR = { open: 'مفتوحة', in_progress: 'قيد المعالجة',\n  waiting_owner: 'في انتظار رد الدعم', closed: 'مقفولة' };\nfunction parsePriority(t, desc) {\n  if (/عاجل|مستعجل|ضروري|واقف|متعطل|خسارة/.test(t + ' ' + desc)) return 'high';\n  if (/مهم|قريب|محتاج رد/.test(t)) return 'medium';\n  if (/عادي|مش مستعجل|براحتك/.test(t)) return 'low';\n  return 'medium';\n}\nasync function myTickets() {\n  const res = await call('getTickets', { chat_id: chatId });\n  if (res && res.ok && Array.isArray(res.tickets)) return res.tickets;\n  return memTickets.filter(t => String(t.chat_id) === chatId);\n}\n\nlet reply = '', alertText = '', ticketInfo = null;\nconst parts = lower.split(/\\s+/);\nconst cmd = (parts[0] || '').replace(/@.*$/, '');\nconst arg = text.split(/\\s+/).slice(1).join(' ').trim().toUpperCase();\n\nif (cmd === '/start') {\n  reply = WELCOME;\n} else if (cmd === '/stats') {\n  if (fromId !== OWNER) {\n    reply = 'الأمر ده لصاحب الشغل بس.';\n  } else {\n    const res = await call('getSupportStats', {});\n    if (res && res.ok && res.stats) {\n      const s = res.stats;\n      const st = Object.keys(s.by_status || {}).map(k => (STATUS_AR[k] || k) + ': ' + s.by_status[k]).join('، ') || 'لا يوجد';\n      const pr = Object.keys(s.by_priority || {}).map(k => (PRIO_AR[k] || k) + ': ' + s.by_priority[k]).join('، ') || 'لا يوجد';\n      reply = '📊 إحصائيات الدعم\\nإجمالي التذاكر: ' + s.total_tickets\n        + '\\nالحالات: ' + st + '\\nالأولويات: ' + pr\n        + '\\nمفتوحة دلوقتي: ' + s.open_now\n        + '\\n🔴 عالية ولسه مفتوحة: ' + s.high_open\n        + '\\n⏰ تنبيهات تأخير اتبعتت: ' + s.delay_alerts;\n    } else {\n      reply = 'مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر نسخة الدعم).';\n    }\n  }\n} else if (cmd === '/tickets' || cmd === '/close' || cmd === '/progress') {\n  if (fromId !== OWNER) {\n    reply = 'الأمر ده لصاحب الشغل بس.';\n  } else if (cmd === '/tickets') {\n    const res = await call('getTickets', {});\n    const all = (res && res.ok && Array.isArray(res.tickets)) ? res.tickets : memTickets;\n    const open = all.filter(t => String(t.status) !== 'closed').slice(-10);\n    reply = open.length\n      ? '🎫 التذاكر المفتوحة:\\n' + open.map(t => t.ticket_id + ' — ' + t.category\n          + ' — ' + (PRIO_AR[t.priority] || t.priority)\n          + ' — ' + (STATUS_AR[t.status] || t.status) + '\\n' + t.description).join('\\n')\n      : 'مفيش تذاكر مفتوحة ✅';\n  } else {\n    const status = cmd === '/close' ? 'closed' : 'in_progress';\n    const res = await call('updateTicket', { ticket_id: arg,\n      updates: { status, owner_replied: true, last_reply_at: new Date().toISOString() } });\n    const mt = memTickets.find(t => t.ticket_id === arg);\n    if (mt) { mt.status = status; mt.owner_replied = true; }\n    if ((res && res.ok) || mt) {\n      ticketInfo = { ticket_id: arg, status };\n      reply = cmd === '/close' ? 'اتقفلت التذكرة ' + arg + ' ✅'\n        : 'التذكرة ' + arg + ' بقت قيد المعالجة 🔧';\n    } else {\n      reply = 'مش لاقي تذكرة برقم ' + (arg || '؟') + '. اكتب /tickets لعرض المفتوحة.';\n    }\n  }\n} else if (cmd === '/cancel') {\n  await clearSession();\n  reply = 'اتلغى. اكتب /new لو عايز تفتح تذكرة من جديد.';\n} else if (cmd === '/mytickets') {\n  const mine = await myTickets();\n  reply = mine.length\n    ? '🎫 تذاكرك:\\n' + mine.slice(-5).map(t => t.ticket_id + ' — ' + t.category\n        + ' — ' + (PRIO_AR[t.priority] || t.priority)\n        + ' — الحالة: ' + (STATUS_AR[t.status] || t.status)).join('\\n')\n    : 'لسه معندكش تذاكر. اكتب /new لفتح تذكرة.';\n} else if (/شكرا|شكراً|تمام|ماشي|اوك|حاضر|مع السلامة/.test(text) && text.length < 25 && session.step === 'idle') {\n  reply = 'العفو 🙏 لو احتجت أي حاجة تانية اكتب /new وافتح تذكرة.';\n} else if (cmd === '/new' || (session.step === 'idle' && /(عندي مشكلة|مشكلة|عطل|محتاج دعم|مش شغال)/.test(text)\n    && !(await myTickets()).some(t => String(t.status) !== 'closed'))) {\n  session = { step: 'await_name', data: {} };\n  await saveSession();\n  reply = 'تمام، نفتح تذكرة 🎫 اسمك إيه؟';\n} else if (session.step === 'await_name') {\n  if (!text || text.includes('؟')) {\n    reply = 'أنا مساعد الدعم، أقدر أفتحلك تذكرة وأتابعها معاك. نكمل؟ اكتب اسمك.';\n  } else {\n    session.data.name = text;\n    session.step = 'await_phone';\n    await saveSession();\n    reply = 'رقم موبايلك؟';\n  }\n} else if (session.step === 'await_phone') {\n  const digits = text.replace(/[^0-9]/g, '');\n  if (digits.length < 10) reply = 'اكتب رقم موبايل صحيح (10 أرقام على الأقل) عشان نعرف نوصلك.';\n  else {\n    session.data.phone = text;\n    session.step = 'await_category';\n    await saveSession();\n    reply = 'المشكلة عن إيه؟\\nمشكلة تقنية — حساب — دفع — طلب عام\\nأو اكتبها بكلامك.';\n  }\n} else if (session.step === 'await_category') {\n  if (!text) reply = 'اختار نوع المشكلة: مشكلة تقنية — حساب — دفع — طلب عام.';\n  else {\n    const hit = CATEGORIES.find(c => c.re.test(text));\n    session.data.category = hit ? hit.key : text;\n    session.step = 'await_description';\n    await saveSession();\n    reply = 'اشرح المشكلة بالتفصيل في رسالة واحدة.';\n  }\n} else if (session.step === 'await_description') {\n  if (text.length < 5) reply = 'اشرح المشكلة بتفصيل أكتر شوية عشان نقدر نساعدك.';\n  else {\n    session.data.description = text;\n    session.step = 'await_priority';\n    await saveSession();\n    reply = 'الأولوية إيه؟\\nاكتب: عاجل — مهم — عادي.';\n  }\n} else if (session.step === 'await_priority') {\n  const d = session.data;\n  const priority = parsePriority(text, d.description || '');\n  const ticketId = 'TKT-' + Date.now().toString(36).toUpperCase();\n  const now = new Date().toISOString();\n  const ticket = {\n    ticket_id: ticketId, time: now, chat_id: chatId,\n    name: d.name || '', phone: d.phone || '', category: d.category || '',\n    priority, description: d.description || '', status: 'open',\n    last_reply_at: now, owner_replied: false, delay_alert_sent: false, notes: '',\n  };\n  const res = await call('addTicket', { ticket });\n  const recorded = !!(res && res.ok && res.recorded);\n  if (!recorded) memTickets.push(ticket);\n  ticketInfo = Object.assign({}, ticket, { recorded });\n  reply = 'اتفتحت تذكرتك ✅\\nرقم التذكرة: ' + ticketId\n    + '\\nالنوع: ' + ticket.category + ' — الأولوية: ' + PRIO_AR[priority]\n    + '\\nالحالة: مفتوحة. هنرد عليك هنا، وتقدر تتابع بـ/mytickets.';\n  alertText = (priority === 'high' ? '🔴 تذكرة دعم عاجلة' : '🎫 تذكرة دعم جديدة')\n    + '\\nرقم التذكرة: ' + ticketId\n    + '\\nالاسم: ' + ticket.name + '\\nالموبايل: ' + ticket.phone\n    + '\\nالنوع: ' + ticket.category + ' — الأولوية: ' + PRIO_AR[priority]\n    + '\\nالمشكلة: ' + ticket.description\n    + '\\nchat_id: ' + chatId\n    + (recorded ? '\\nاتسجلت في الشيت ✅' : '\\n⚠️ لسه متسجلتش في الشيت (نشر سكربت الدعم مطلوب)');\n  await clearSession();\n} else if (/سلام|أهلا|اهلا|هاي|مرحبا/.test(text)) {\n  reply = WELCOME;\n} else {\n  // Customer adding info to an open ticket: mark waiting + alert owner.\n  const mine = await myTickets();\n  const open = mine.filter(t => String(t.status) !== 'closed');\n  const last = open[open.length - 1];\n  if (last) {\n    const now = new Date().toISOString();\n    await call('updateTicket', { ticket_id: last.ticket_id, updates: {\n      status: 'waiting_owner', last_reply_at: now,\n      notes: ((last.notes || '') + ' | ' + text).slice(-500) } });\n    const mt = memTickets.find(t => t.ticket_id === last.ticket_id);\n    if (mt) { mt.status = 'waiting_owner'; mt.last_reply_at = now; }\n    ticketInfo = Object.assign({}, last, { status: 'waiting_owner' });\n    reply = 'وصلت إضافتك على التذكرة ' + last.ticket_id + ' ✅ الدعم هيرد عليك هنا قريب.';\n    alertText = '💬 العميل ضاف على تذكرته\\nرقم التذكرة: ' + last.ticket_id\n      + '\\nالاسم: ' + last.name + '\\nالموبايل: ' + last.phone\n      + '\\nالأولوية: ' + (PRIO_AR[last.priority] || last.priority)\n      + '\\nرسالته: ' + text + '\\nchat_id: ' + chatId;\n  } else {\n    reply = 'أهلًا بيك 👋 أنا مساعد الدعم، أقدر أفتحلك تذكرة وأتابع حالتها. '\n      + 'سؤالك خارج تخصصي. اكتب /new لفتح تذكرة أو /mytickets لمتابعة تذاكرك.';\n  }\n}\n\nreturn [{ json: {\n  source: input.source, chat_id: chatId, reply,\n  alert_text: alertText, has_alert: !!alertText,\n  ticket: ticketInfo, step: session.step, script_ready: scriptReady,\n} }];\n"
+      },
+      "id": "code-—-support-conversation",
+      "name": "Code — Support Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-to-customer-(support-bot)",
+      "name": "Telegram — Reply to Customer (Support Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Support Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,ticket:$json.ticket,alert_text:$json.alert_text,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.has_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-has-owner-alert",
+      "name": "IF — Has Owner Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-owner-(wake-up-bot)",
+      "name": "Telegram — Alert Owner (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Support Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Support Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Support Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Support Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Has Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply to Customer (Support Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Owner (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

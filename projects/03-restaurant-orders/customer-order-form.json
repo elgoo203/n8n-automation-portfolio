@@ -1,0 +1,209 @@
+{
+  "name": "Restaurant — Customer Order Form",
+  "nodes": [
+    {
+      "parameters": {
+        "path": "order",
+        "formTitle": "اطلب دلوقتي",
+        "formDescription": "اختار الأصناف والكميات، والدفع عند الاستلام. رسوم التوصيل 30 ج.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "الاسم",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "اسمك",
+              "required": true
+            },
+            {
+              "fieldLabel": "رقم الموبايل",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "01xxxxxxxxx",
+              "required": true
+            },
+            {
+              "fieldLabel": "العنوان",
+              "fieldType": "text",
+              "requiredField": true,
+              "placeholder": "العنوان بالتفصيل",
+              "required": true
+            },
+            {
+              "fieldLabel": "burger plain - 100 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "burger with cheese - 150 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "denameet - 200 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "burger with drink - 150 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "burger with cola - 200 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "drink medium - 50 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "drink large - 70 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "cola medium - 70 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "cola large - 100 ج (الكمية)",
+              "fieldType": "number",
+              "requiredField": false,
+              "placeholder": "0",
+              "required": false
+            },
+            {
+              "fieldLabel": "ملاحظات",
+              "fieldType": "textarea",
+              "requiredField": false,
+              "placeholder": "أي طلبات خاصة؟",
+              "required": false
+            }
+          ]
+        },
+        "options": {
+          "buttonLabel": "ابعت الطلب",
+          "path": "order"
+        }
+      },
+      "id": "5e046e1e-eead-4070-8005-5979d23f7f09",
+      "name": "Order Form",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst menu = [\"burger plain\", \"burger with cheese\", \"denameet\", \"burger with drink\", \"burger with cola\", \"drink medium\", \"drink large\", \"cola medium\", \"cola large\"];\nconst d = $input.first().json;\nconst items = [];\nfor (const name of menu) {\n  const key = Object.keys(d).find(k => k.startsWith(name + ' -'));\n  const qty = parseInt(d[key] || 0, 10);\n  if (qty > 0) items.push({ name, qty });\n}\nif (!items.length) throw new Error('اختر صنف واحد على الأقل');\nreturn [{ json: { name: d['الاسم'], phone: String(d['رقم الموبايل']), address: d['العنوان'], items, notes: d['ملاحظات'] || '' } }];\n"
+      },
+      "id": "eb27c09b-3aea-40f5-9aca-ed6a11ec30bb",
+      "name": "Build Order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://localhost:5678/webhook/restaurant-order",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "17a88ac8-1c44-4ba1-a0e0-6a11eb1b2c30",
+      "name": "Send to Orders Workflow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "completion",
+        "completionTitle": "تم استلام طلبك",
+        "completionMessage": "شكرًا! هنأكد معاك الطلب ونبدأ التحضير. الدفع عند الاستلام.",
+        "options": {}
+      },
+      "id": "709e34c7-7c1d-4ecb-802c-901bbec25f6a",
+      "name": "Thank You",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Order Form": {
+      "main": [
+        [
+          {
+            "node": "Build Order",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Order": {
+      "main": [
+        [
+          {
+            "node": "Send to Orders Workflow",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to Orders Workflow": {
+      "main": [
+        [
+          {
+            "node": "Thank You",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": true
+}

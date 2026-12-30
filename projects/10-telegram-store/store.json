@@ -1,0 +1,301 @@
+{
+  "name": "Telegram Store — متجر وسلة وطلبات",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## متجر تليجرام (ديمو)\nكتالوج من الشيت → سلة → checkout اسم/موبايل/عنوان → دفع عند الاستلام → تسجيل + تنبيه مالك.\nقبل التشغيل: 1) انشر Apps Script نسخة المتجر (نفس الرابط)\n2) اعمل Credential باسم Store Bot وحط التوكن واربطها\n3) انشر الـworkflow. /stats لصاحب المتجر بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-store-setup",
+      "name": "Sticky Note — Store Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-store-bot",
+      "name": "Telegram Trigger — Store Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Store Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "store-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-store-test-(post)",
+      "name": "Webhook — Store Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item=$input.first().json; let msg=item.message||item; let body=item.body||{};\nlet source='telegram',chatId,text='',fromId='';\nif(body&&(body.chat_id||body.text)){source='test';chatId=String(body.chat_id||'test-chat');fromId=String(body.from_id||body.chat_id||'');text=String(body.text||'');}\nelse{chatId=String((msg.chat&&msg.chat.id)||'');fromId=String((msg.from&&msg.from.id)||'');text=String(msg.text||'');}\nreturn [{json:{source,chat_id:chatId,from_id:fromId,text:text.trim()}}];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL='https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'; const KEY='YOUR_MONITOR_KEY'; const OWNER='YOUR_TELEGRAM_CHAT_ID';\nconst DELIVERY=50;\nconst input=$input.first().json; const chatId=String(input.chat_id||'');\nconst fromId=String(input.from_id||chatId); const text=String(input.text||'').trim();\nconst lower=text.toLowerCase();\nasync function script(action,extra){try{const res=await this.helpers.httpRequest({method:'POST',url:APPS_URL,json:true,timeout:20000,body:Object.assign({source:'store',key:KEY,action},extra||{})});return (typeof res==='string')?JSON.parse(res):res;}catch(e){return {ok:false,error:String((e&&(e.code||e.message))||e)};}}\nconst call=(a,e)=>script.call(this,a,e);\nconst mem=($getWorkflowStaticData('global').storeSessions=$getWorkflowStaticData('global').storeSessions||{});\nconst memOrders=($getWorkflowStaticData('global').storeOrders=$getWorkflowStaticData('global').storeOrders||[]);\nlet scriptReady=true; let session=mem[chatId]||null;\nconst sres=await call('getStoreSession',{chat_id:chatId});\nif(sres&&sres.ok){if(sres.session){let data={};try{data=JSON.parse(sres.session.data_json||'{}');}catch(e){} session={step:sres.session.step||'idle',data};}}\nelse{scriptReady=false; if(!session)session={step:'idle',data:{}};}\nif(!session)session={step:'idle',data:{}};\nif(!session.data)session.data={}; if(!Array.isArray(session.data.cart))session.data.cart=[];\nasync function saveSession(){mem[chatId]=session;await call('setStoreSession',{chat_id:chatId,step:session.step,data:session.data});}\nasync function clearSession(){delete mem[chatId];session={step:'idle',data:{cart:[]}};await call('clearStoreSession',{chat_id:chatId});}\nconst FALLBACK=[\n {sku:'P1',name:'سماعات بلوتوث',price:850,stock:20,active:true},\n {sku:'P2',name:'ساعة ذكية',price:1200,stock:15,active:true},\n {sku:'P3',name:'شنطة ظهر',price:650,stock:25,active:true},\n {sku:'P4',name:'تيشيرت قطن',price:350,stock:40,active:true},\n {sku:'P5',name:'حذاء رياضي',price:950,stock:18,active:true},\n {sku:'P6',name:'عطر',price:500,stock:30,active:true}];\nlet products=FALLBACK;\nconst pres=await call('getProducts',{});\nif(pres&&pres.ok&&Array.isArray(pres.products)&&pres.products.length){\n products=pres.products.filter(p=>p.active===true||String(p.active).toUpperCase()==='TRUE'||p.active==='')\n  .map(p=>({sku:String(p.sku),name:String(p.name),price:Number(p.price)||0,stock:Number(p.stock)||0,active:true}));\n if(!products.length)products=FALLBACK;\n}\nfunction catalogText(){return '🛍️ منتجاتنا:\\n'+products.map((p,i)=>(i+1)+'. '+p.name+' — '+p.price+' جنيه').join('\\n')\n +'\\n\\nاكتب رقم المنتج أو اسمه عشان تضيفه للسلة، مثال: 1 أو سماعات بلوتوث 2\\n/cart سلتك — /checkout تأكيد الطلب';}\nfunction cartTotals(){let sub=0,items=0;for(const c of session.data.cart){sub+=c.price*c.qty;items+=c.qty;}return{subtotal:sub,items,total:sub+(items?DELIVERY:0)};}\nfunction cartText(){if(!session.data.cart.length)return 'سلتك فاضية. اكتب /products وشوف المنتجات.';\n const t=cartTotals();return '🧺 سلتك:\\n'+session.data.cart.map((c,i)=>(i+1)+'. '+c.name+' × '+c.qty+' = '+(c.price*c.qty)+' جنيه').join('\\n')\n +'\\nالمجموع: '+t.subtotal+' جنيه\\nالتوصيل: '+DELIVERY+' جنيه\\nالإجمالي: '+t.total+' جنيه (الدفع عند الاستلام)\\n\\n/checkout لتأكيد الطلب — اكتب احذف 1 لحذف صنف — /clear لتفريغ السلة';}\nfunction findProduct(q){\n const num=parseInt(q,10);\n if(!isNaN(num)&&num>=1&&num<=products.length&&String(num)===q.trim())return products[num-1];\n const n=q.replace(/[0-9٠-٩]/g,'').trim();\n return products.find(p=>n&&p.name.includes(n))||products.find(p=>n&&n.includes(p.name.split(' ')[0]))||null;\n}\nlet reply='',alertText='',orderInfo=null;\nconst cmd=lower.split(/\\s+/)[0].replace(/@.*$/,'');\nconst inCheckout=['await_name','await_phone','await_address','await_confirm'].includes(session.step);\n\nif(cmd==='/start'||cmd==='/products'||cmd==='/shop'){\n reply='أهلًا بيك في متجرنا 👋\\n'+catalogText();\n}else if(cmd==='/cart'){reply=cartText();}\nelse if(cmd==='/clear'){session.data.cart=[];session.step='idle';await saveSession();reply='اتفرغت السلة. اكتب /products لو عايز تبدأ من جديد.';}\nelse if(cmd==='/cancel'){await clearSession();reply='اتلغى. اكتب /products لو عايز تطلب.';}\nelse if(cmd==='/myorders'){\n const res=await call('getStoreOrders',{chat_id:chatId});\n const mine=(res&&res.ok&&Array.isArray(res.orders))?res.orders:memOrders.filter(o=>String(o.chat_id)===chatId);\n reply=mine.length?('طلباتك:\\n'+mine.slice(-5).map(o=>o.order_id+' — '+o.items+' — '+o.total+' جنيه — '+o.status).join('\\n')):'لسه معندكش طلبات. اكتب /products وابدأ.';\n}else if(cmd==='/stats'){\n if(fromId!==OWNER)reply='الأمر ده لصاحب المتجر بس.';\n else{const res=await call('getStoreStats',{});\n  if(res&&res.ok&&res.stats){const s=res.stats;const st=Object.keys(s.by_status||{}).map(k=>k+': '+s.by_status[k]).join('، ')||'لا يوجد';\n   reply='📊 إحصائيات المتجر\\nإجمالي الطلبات: '+s.total_orders+'\\nالحالات: '+st+'\\nإجمالي المبيعات: '+s.total_sales+' جنيه\\nطلبات النهاردة: '+s.today;}\n  else reply='مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر نسخة المتجر).';}\n}else if(cmd==='/checkout'||/^(checkout|تأكيد الطلب|اكد الطلب|أكد الطلب)$/.test(lower)){\n if(!session.data.cart.length)reply='سلتك فاضية، ضيف منتج الأول من /products.';\n else{session.step='await_name';await saveSession();reply=cartText()+'\\n\\nاسمك إيه؟';}\n}else if(session.step==='await_name'){\n if(text.length<2||text.includes('؟'))reply='أنا مساعد المتجر 🛍️ نكمل الطلب؟ اكتب اسمك عشان نأكد.';\n else{session.data.name=text;session.step='await_phone';await saveSession();reply='رقم موبايلك؟';}\n}else if(session.step==='await_phone'){\n const digits=text.replace(/[^0-9]/g,'');\n if(digits.length<10)reply='اكتب رقم موبايل صحيح (10 أرقام على الأقل) عشان نكمل الطلب.';\n else{session.data.phone=text;session.step='await_address';await saveSession();reply='عنوان التوصيل؟';}\n}else if(session.step==='await_address'){\n if(text.length<5)reply='اكتب عنوان واضح للتوصيل عشان نكمل.';\n else{session.data.address=text;session.step='await_confirm';await saveSession();\n  const t=cartTotals();reply=cartText()+'\\n\\nالاسم: '+session.data.name+'\\nالموبايل: '+session.data.phone+'\\nالعنوان: '+text+'\\nالدفع عند الاستلام.\\nاكتب تأكيد لإرسال الطلب، أو إلغاء.';}\n}else if(session.step==='await_confirm'){\n if(/^(تأكيد|تاكيد|confirm|ايوه|أيوه|تمام أكد)$/.test(lower)){\n  const t=cartTotals();const orderId='ST-'+Date.now().toString(36).toUpperCase();\n  const itemsText=session.data.cart.map(c=>c.name+' × '+c.qty).join('، ');\n  const order={order_id:orderId,time:new Date().toISOString(),chat_id:chatId,customer_name:session.data.name||'',phone:session.data.phone||'',address:session.data.address||'',items:itemsText,subtotal:t.subtotal,delivery:DELIVERY,total:t.total,status:'new',notes:'COD'};\n  const res=await call('addStoreOrder',{order});const recorded=!!(res&&res.ok&&res.recorded);\n  if(!recorded)memOrders.push(order);\n  orderInfo=Object.assign({},order,{recorded});\n  reply='تم استلام طلبك ✅\\nرقم الطلب: '+orderId+'\\n'+itemsText+'\\nالإجمالي: '+t.total+' جنيه، الدفع عند الاستلام.\\nهنكلمك على '+order.phone+' للتأكيد.';\n  alertText='🛍️ طلب متجر جديد\\nرقم الطلب: '+orderId+'\\nالاسم: '+order.customer_name+'\\nالموبايل: '+order.phone+'\\nالعنوان: '+order.address+'\\nالأصناف: '+itemsText+'\\nالإجمالي: '+t.total+' جنيه (عند الاستلام)\\nchat_id: '+chatId+(recorded?'\\nاتسجل في الشيت ✅':'\\n⚠️ لسه متسجلش في الشيت (نشر سكربت المتجر مطلوب)');\n  await clearSession();\n }else if(/إلغاء|الغاء|cancel/.test(lower)){await clearSession();reply='اتلغى الطلب. اكتب /products لو عايز تبدأ من جديد.';}\n else reply='أنا مساعد المتجر 🛍️ نكمل؟ اكتب تأكيد لإرسال الطلب أو إلغاء.';\n}else if(/^(احذف|شيل|remove)\\s+(\\d+)$/.test(lower)){\n const idx=parseInt(lower.match(/(\\d+)$/)[1],10)-1;\n if(session.data.cart[idx]){const removed=session.data.cart.splice(idx,1)[0];await saveSession();reply='اتشال '+removed.name+' من السلة.\\n'+cartText();}\n else reply='مفيش صنف بالرقم ده في سلتك.\\n'+cartText();\n}else if(/شكرا|شكرًا|تمام|ماشي|اوك|حاضر|مع السلامة/.test(lower)&&text.length<25){\n reply='العفو 🙏 لو احتجت أي حاجة من المتجر أنا موجود. اكتب /products للمنتجات.';\n}else if(/سلام|أهلا|اهلا|هاي|مرحبا/.test(lower)){\n reply='أهلًا بيك 👋\\n'+catalogText();\n}else{\n const qtyMatch=text.match(/(\\d+)\\s*$/);let qty=1;let q=text;\n const p=findProduct(text);\n if(p){if(qtyMatch&&text.trim()!==qtyMatch[1])qty=Math.min(20,parseInt(qtyMatch[1],10)||1);\n  const ex=session.data.cart.find(c=>c.sku===p.sku);\n  if(ex)ex.qty+=qty;else session.data.cart.push({sku:p.sku,name:p.name,price:p.price,qty});\n  await saveSession();\n  reply='اتضاف '+p.name+' × '+qty+' للسلة ✅\\n'+cartText();\n }else{\n  reply='أهلًا بيك 👋 أنا مساعد المتجر، أقدر أعرضلك المنتجات وآخد طلبك. سؤالك خارج تخصصي. اكتب /products للمنتجات أو /cart لسلتك.';\n }\n}\nreturn [{json:{source:input.source,chat_id:chatId,reply,alert_text:alertText,has_alert:!!alertText,order:orderInfo,step:session.step,cart:session.data.cart,script_ready:scriptReady}}];\n"
+      },
+      "id": "code-—-store-conversation",
+      "name": "Code — Store Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-to-customer-(store-bot)",
+      "name": "Telegram — Reply to Customer (Store Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Store Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,cart:$json.cart,order:$json.order,alert_text:$json.alert_text,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.has_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-has-owner-alert",
+      "name": "IF — Has Owner Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-owner-(wake-up-bot)",
+      "name": "Telegram — Alert Owner (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Store Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Store Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Store Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Store Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Has Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply to Customer (Store Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Owner (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

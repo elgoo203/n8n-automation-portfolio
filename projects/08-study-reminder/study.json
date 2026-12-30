@@ -1,0 +1,228 @@
+{
+  "name": "Study Reminder — بوت تذكير المذاكرة",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## بوت تذكير المذاكرة\n«امتحان شبكات يوم 5/1» → تسجيل في الشيت → تذكير قبلها بيوم (workflow التذكير).\nقبل التشغيل: 1) انشر Apps Script فرع study (نفس الرابط)\n2) اعمل بوت وCredential باسم Study Bot وحط التوكن واربطها\n3) انشر الـworkflowين. /stats لصاحب البوت بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-study-setup",
+      "name": "Sticky Note — Study Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-study-bot",
+      "name": "Telegram Trigger — Study Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Study Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "study-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-study-test-(post)",
+      "name": "Webhook — Study Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item=$input.first().json; let msg=item.message||item; let body=item.body||{};\nlet source='telegram',chatId,text='',fromId='';\nif(body&&(body.chat_id||body.text)){source='test';chatId=String(body.chat_id||'test-chat');fromId=String(body.from_id||body.chat_id||'');text=String(body.text||'');}\nelse{chatId=String((msg.chat&&msg.chat.id)||'');fromId=String((msg.from&&msg.from.id)||'');text=String(msg.text||'');}\nreturn [{json:{source,chat_id:chatId,from_id:fromId,text:text.trim()}}];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL='https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'; const KEY='YOUR_MONITOR_KEY'; const OWNER='YOUR_TELEGRAM_CHAT_ID';\nconst input=$input.first().json; const chatId=String(input.chat_id||'');\nconst fromId=String(input.from_id||chatId); const text=String(input.text||'').trim();\nconst lower=text.toLowerCase();\nasync function script(action,extra){try{const res=await this.helpers.httpRequest({method:'POST',url:APPS_URL,json:true,timeout:20000,body:Object.assign({source:'study',key:KEY,action},extra||{})});return (typeof res==='string')?JSON.parse(res):res;}catch(e){return {ok:false,error:String((e&&(e.code||e.message))||e)};}}\nconst call=(a,e)=>script.call(this,a,e);\nconst gd=$getWorkflowStaticData('global');\nconst mem=(gd.studySessions=gd.studySessions||{});\nconst memExams=(gd.studyExams=gd.studyExams||[]);\nlet scriptReady=true; let session=mem[chatId]||null;\nconst sres=await call('getStudySession',{chat_id:chatId});\nif(sres&&sres.ok){if(sres.session){let data={};try{data=JSON.parse(sres.session.data_json||'{}');}catch(e){} session={step:sres.session.step||'idle',data};}}\nelse{scriptReady=false; if(!session)session={step:'idle',data:{}};}\nif(!session)session={step:'idle',data:{}}; if(!session.data)session.data={};\nasync function saveSession(){mem[chatId]=session;await call('setStudySession',{chat_id:chatId,step:session.step,data:session.data});}\nasync function clearSession(){delete mem[chatId];session={step:'idle',data:{}};await call('clearStudySession',{chat_id:chatId});}\n\nfunction normDigits(s){return String(s||'').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d));}\nfunction cairoToday(now){return new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}).format(now||new Date());}\nfunction addDays(iso,n){const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);return d.toISOString().slice(0,10);}\nfunction validIso(y,m,d){const iso=y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const dt=new Date(iso+'T12:00:00Z');return (dt.getUTCFullYear()===+y&&dt.getUTCMonth()+1===+m&&dt.getUTCDate()===+d)?iso:null;}\nconst MONTHS={'يناير':1,'فبراير':2,'مارس':3,'ابريل':4,'أبريل':4,'مايو':5,'يونيو':6,'يوليو':7,'اغسطس':8,'أغسطس':8,'سبتمبر':9,'اكتوبر':10,'أكتوبر':10,'نوفمبر':11,'ديسمبر':12,'jan':1,'feb':2,'mar':3,'apr':4,'may':5,'jun':6,'jul':7,'aug':8,'sep':9,'oct':10,'nov':11,'dec':12};\nconst WEEKDAYS={'الاحد':0,'الأحد':0,'الاتنين':1,'الاثنين':1,'الثلاثاء':2,'التلات':2,'الاربعاء':3,'الأربعاء':3,'الخميس':4,'الجمعة':5,'الجمعه':5,'السبت':6};\nfunction parseDate(raw){\n const s=normDigits(raw).toLowerCase(); const today=cairoToday();\n if(/بعد\\s*بكرة|بعد\\s*بكره/.test(s))return addDays(today,2);\n if(/بكرة|بكره|غدا|غدًا/.test(s))return addDays(today,1);\n if(/النهاردة|النهارده|اليوم/.test(s))return today;\n let m=s.match(/(\\d{4})[-\\/](\\d{1,2})[-\\/](\\d{1,2})/);\n if(m)return validIso(+m[1],+m[2],+m[3]);\n m=s.match(/(\\d{1,2})[-\\/](\\d{1,2})(?:[-\\/](\\d{2,4}))?/);\n if(m){let y=m[3]?+m[3]:+today.slice(0,4); if(y<100)y+=2000; let iso=validIso(y,+m[2],+m[1]);\n  if(iso&&!m[3]&&iso<today)iso=validIso(y+1,+m[2],+m[1]); return iso;}\n for(const name in MONTHS){const re=new RegExp('(\\\\d{1,2})\\\\s+'+name+'(?:\\\\s+(\\\\d{4}))?');const mm=s.match(re);\n  if(mm){let y=mm[2]?+mm[2]:+today.slice(0,4);let iso=validIso(y,MONTHS[name],+mm[1]);\n   if(iso&&!mm[2]&&iso<today)iso=validIso(y+1,MONTHS[name],+mm[1]); return iso;}}\n for(const name in WEEKDAYS){if(s.includes(name)){const dow=new Date(today+'T12:00:00Z').getUTCDay();\n  let diff=(WEEKDAYS[name]-dow+7)%7; if(diff===0)diff=7; return addDays(today,diff);}}\n return null;\n}\nfunction extractSubject(raw){\n let s=normDigits(raw);\n s=s.replace(/امتحان|اختبار/g,' ');\n s=s.replace(/\\d{4}[-\\/]\\d{1,2}[-\\/]\\d{1,2}/g,' ');\n s=s.replace(/\\d{1,2}[-\\/]\\d{1,2}(?:[-\\/]\\d{2,4})?/g,' ');\n for(const name in MONTHS)s=s.replace(new RegExp('\\\\d{1,2}\\\\s+'+name+'(?:\\\\s+\\\\d{4})?','g'),' ');\n for(const name in WEEKDAYS)s=s.split(name).join(' ');\n s=s.replace(/بعد\\s*بكرة|بعد\\s*بكره|بكرة|بكره|غدا|النهاردة|النهارده|اليوم/g,' ');\n s=s.replace(/(^|\\s)(يوم|في|بتاريخ)(?=\\s|$)/g,' ').replace(/[:،,.-]+/g,' ').replace(/\\s+/g,' ').trim();\n return s;\n}\nfunction fmtDate(iso){try{return new Intl.DateTimeFormat('ar-EG',{timeZone:'Africa/Cairo',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(iso+'T12:00:00Z'));}catch(e){return iso;}}\nasync function getExams(){\n const res=await call('getExams',{chat_id:chatId});\n if(res&&res.ok&&Array.isArray(res.exams))return res.exams;\n scriptReady=false;\n return memExams.filter(e=>String(e.chat_id)===chatId);\n}\nfunction upcoming(exams){const today=cairoToday();\n return exams.filter(e=>String(e.status||'scheduled')!=='deleted'&&String(e.exam_date).slice(0,10)>=today)\n  .sort((a,b)=>String(a.exam_date).localeCompare(String(b.exam_date)));}\nfunction listText(exams){if(!exams.length)return 'معندكش امتحانات جاية مسجلة. ابعت: امتحان شبكات يوم 5/1';\n return '📚 امتحاناتك الجاية:\\n'+exams.map((e,i)=>(i+1)+'. '+e.subject+' — '+fmtDate(String(e.exam_date).slice(0,10))+' ('+String(e.exam_date).slice(0,10)+')').join('\\n')\n  +'\\n\\nهبعتلك تذكير قبل كل امتحان بيوم. /delete لحذف امتحان.';}\nasync function addExam(subject,iso){\n const exams=upcoming(await getExams());\n const dup=exams.find(e=>e.subject===subject&&String(e.exam_date).slice(0,10)===iso);\n if(dup)return {reply:'الامتحان ده مسجل عندك أصلًا: '+subject+' — '+fmtDate(iso)+'. اكتب /list تشوف الكل.',exam:dup,recorded:true};\n const exam={exam_id:'EX-'+Date.now().toString(36).toUpperCase(),time:new Date().toISOString(),chat_id:chatId,subject,exam_date:iso,status:'scheduled',reminder_sent:false,notes:''};\n const res=await call('addExam',{exam}); const recorded=!!(res&&res.ok&&res.recorded);\n if(!recorded){scriptReady=false;memExams.push(exam);}\n return {exam,recorded,reply:'اتسجل ✅\\nامتحان '+subject+' يوم '+fmtDate(iso)+'.\\nهفكرك قبلها بيوم إن شاء الله.'+(recorded?'':'\\n⚠️ لسه متسجلش في الشيت (نشر سكربت المذاكرة مطلوب)، محفوظ مؤقتًا.')};\n}\n\nlet reply='',examInfo=null;\nconst cmd=lower.split(/\\s+/)[0].replace(/@.*$/,'');\nconst arg=text.slice(cmd.length).trim();\nconst help='أهلًا بيك 👋 أنا بوت تذكير المذاكرة 📚\\nابعتلي الامتحان كده: «امتحان شبكات يوم 5/1» أو «امتحان برمجة بكرة»\\nوأنا أسجله وأفكرك قبلها بيوم.\\n\\n/add إضافة امتحان\\n/list امتحاناتك الجاية\\n/delete حذف امتحان';\n\nif(cmd==='/start'){await clearSession();reply=help;}\nelse if(cmd==='/cancel'){await clearSession();reply='اتلغى. ابعت امتحان جديد أو اكتب /list.';}\nelse if(cmd==='/list'){reply=listText(upcoming(await getExams()));}\nelse if(cmd==='/stats'){\n if(fromId!==OWNER)reply='الأمر ده لصاحب البوت بس.';\n else{const res=await call('getStudyStats',{});\n  if(res&&res.ok&&res.stats){const s=res.stats;\n   reply='📊 إحصائيات بوت المذاكرة\\nإجمالي الامتحانات: '+s.total_exams+'\\nالجاية: '+s.upcoming+'\\nتذكيرات اتبعتت: '+s.reminders_sent+'\\nامتحانات بكرة: '+s.tomorrow;}\n  else reply='مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر نسخة المذاكرة).';}\n}else if(cmd==='/delete'){\n const exams=upcoming(await getExams());\n if(!exams.length)reply='معندكش امتحانات جاية تمسحها.';\n else if(arg){\n  let target=null; const num=parseInt(normDigits(arg),10);\n  if(!isNaN(num)&&exams[num-1])target=exams[num-1];\n  else target=exams.find(e=>String(e.exam_id)===arg)||null;\n  if(!target)reply='مش لاقي الامتحان ده. اكتب /delete وشوف القايمة.';\n  else{const res=await call('updateExam',{exam_id:target.exam_id,updates:{status:'deleted'}});\n   if(!(res&&res.ok)){scriptReady=false;const me=memExams.find(e=>e.exam_id===target.exam_id);if(me)me.status='deleted';}\n   reply='اتحذف امتحان '+target.subject+' ✅';}\n }else{session.step='await_delete';session.data.exam_ids=exams.map(e=>e.exam_id);await saveSession();\n  reply=listText(exams)+'\\n\\nاكتب رقم الامتحان اللي عايز تحذفه، أو /cancel.';}\n}else if(session.step==='await_delete'){\n const exams=upcoming(await getExams()); const num=parseInt(normDigits(text),10);\n const ids=session.data.exam_ids||[];\n const target=(!isNaN(num)&&ids[num-1])?exams.find(e=>String(e.exam_id)===String(ids[num-1])):null;\n if(!target)reply='أنا بوت تذكير المذاكرة 📚 نكمل الحذف؟ اكتب رقم الامتحان من القايمة أو /cancel.';\n else{const res=await call('updateExam',{exam_id:target.exam_id,updates:{status:'deleted'}});\n  if(!(res&&res.ok)){scriptReady=false;const me=memExams.find(e=>e.exam_id===target.exam_id);if(me)me.status='deleted';}\n  await clearSession();reply='اتحذف امتحان '+target.subject+' ✅';}\n}else if(cmd==='/add'&&!arg){session.step='await_subject';session.data={};await saveSession();\n reply='امتحان مادة إيه؟';}\nelse if(session.step==='await_subject'){\n const iso=parseDate(text); const subject=extractSubject(text);\n if(subject.length<2)reply='أنا بوت تذكير المذاكرة 📚 اكتب اسم المادة، مثال: شبكات.';\n else if(iso){const r=await addExam(subject,iso);examInfo=r.exam;reply=r.reply;await clearSession();}\n else{session.data.subject=subject;session.step='await_date';await saveSession();\n  reply='امتحان '+subject+' يوم إيه؟ اكتب التاريخ زي 5/1 أو بكرة أو يوم الخميس.';}\n}else if(session.step==='await_date'){\n const iso=parseDate(text);\n if(!iso)reply='أنا بوت تذكير المذاكرة 📚 نكمل؟ اكتب تاريخ امتحان '+session.data.subject+' زي 5/1 أو 2027-01-05 أو بكرة.';\n else if(iso<cairoToday())reply='التاريخ ده عدى. اكتب تاريخ جاي لامتحان '+session.data.subject+'.';\n else{const r=await addExam(session.data.subject,iso);examInfo=r.exam;reply=r.reply;await clearSession();}\n}else if(cmd==='/add'||/امتحان|اختبار/.test(lower)||parseDate(text)){\n const src=(cmd==='/add')?arg:text; const iso=parseDate(src); const subject=extractSubject(src);\n if(subject.length>=2&&iso){\n  if(iso<cairoToday())reply='التاريخ ده عدى. ابعت تاريخ جاي، مثال: امتحان '+subject+' يوم 5/1';\n  else{const r=await addExam(subject,iso);examInfo=r.exam;reply=r.reply;}\n }else if(subject.length>=2){session.step='await_date';session.data={subject};await saveSession();\n  reply='امتحان '+subject+' يوم إيه؟ اكتب التاريخ زي 5/1 أو بكرة.';}\n else reply='ابعت اسم المادة والتاريخ، مثال: امتحان شبكات يوم 5/1';\n}else if(/شكرا|شكرًا|تمام|ماشي|اوك|حاضر|مع السلامة/.test(lower)&&text.length<25){\n reply='العفو 🙏 بالتوفيق في المذاكرة. اكتب /list تشوف امتحاناتك.';\n}else if(/سلام|أهلا|اهلا|هاي|مرحبا/.test(lower)){reply=help;}\nelse{\n reply='أهلًا بيك 👋 أنا بوت تذكير المذاكرة، أقدر أسجل امتحاناتك وأفكرك قبلها بيوم. سؤالك خارج تخصصي. ابعت: امتحان شبكات يوم 5/1 أو اكتب /list.';\n}\nreturn [{json:{source:input.source,chat_id:chatId,reply,exam:examInfo,step:session.step,script_ready:scriptReady}}];\n"
+      },
+      "id": "code-—-study-conversation",
+      "name": "Code — Study Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-(study-bot)",
+      "name": "Telegram — Reply (Study Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Study Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,exam:$json.exam,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Study Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Study Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Study Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Study Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply (Study Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

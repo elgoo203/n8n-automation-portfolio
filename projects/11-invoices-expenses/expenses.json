@@ -1,0 +1,301 @@
+{
+  "name": "فواتير ومصاريف — تسجيل وتقرير شهري",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## فواتير ومصاريف (ديمو)\nمصروف/فاتورة: مبلغ/تصنيف/ملحوظة/صورة → شيت + تنبيه مالك، وتقرير شهري (workflow التقرير).\nقبل التشغيل: 1) انشر Apps Script نسخة المصاريف (تشمل CRM، نفس الرابط)\n2) Credential باسم Expenses Bot واربطها هنا وفي التقرير\n3) انشر الـworkflowين. /stats للمالك بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-expenses-setup",
+      "name": "Sticky Note — Expenses Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-expenses-bot",
+      "name": "Telegram Trigger — Expenses Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Expenses Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "expenses-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-expenses-test-(post)",
+      "name": "Webhook — Expenses Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nlet msg = item.message || item; let body = item.body || {};\nlet source='telegram', chatId, text='', fromId='', photoId='';\nif (body && (body.chat_id || body.text || body.photo_file_id)) {\n  source='test'; chatId=String(body.chat_id||'test-chat');\n  fromId=String(body.from_id||body.chat_id||''); text=String(body.text||'');\n  photoId=String(body.photo_file_id||'');\n} else {\n  chatId=String((msg.chat&&msg.chat.id)||''); fromId=String((msg.from&&msg.from.id)||'');\n  text=String(msg.text||msg.caption||'');\n  if (Array.isArray(msg.photo)&&msg.photo.length) photoId=String(msg.photo[msg.photo.length-1].file_id||'');\n}\nreturn [{json:{source,chat_id:chatId,from_id:fromId,text:text.trim(),photo_file_id:photoId}}];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL='https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'; const KEY='YOUR_MONITOR_KEY'; const OWNER='YOUR_TELEGRAM_CHAT_ID';\nconst input=$input.first().json; const chatId=String(input.chat_id||'');\nconst fromId=String(input.from_id||chatId); const text=String(input.text||'').trim();\nconst photoId=String(input.photo_file_id||''); const lower=text.toLowerCase();\nasync function script(action,extra){try{const res=await this.helpers.httpRequest({method:'POST',url:APPS_URL,json:true,timeout:20000,body:Object.assign({source:'expenses',key:KEY,action},extra||{})});return typeof res==='string'?JSON.parse(res):res;}catch(e){return{ok:false,error:String((e&&(e.code||e.message))||e)};}}\nconst call=(a,x)=>script.call(this,a,x);\nconst mem=($getWorkflowStaticData('global').expSessions=$getWorkflowStaticData('global').expSessions||{});\nconst memEntries=($getWorkflowStaticData('global').expEntries=$getWorkflowStaticData('global').expEntries||[]);\nlet scriptReady=true; let session=mem[chatId]||null;\nconst sres=await call('getExpenseSession',{chat_id:chatId});\nif(sres&&sres.ok){if(sres.session){let d={};try{d=JSON.parse(sres.session.data_json||'{}');}catch(e){}session={step:sres.session.step||'idle',data:d};}}\nelse{scriptReady=false;if(!session)session={step:'idle',data:{}};}\nif(!session)session={step:'idle',data:{}};\nasync function saveSession(){mem[chatId]=session;await call('setExpenseSession',{chat_id:chatId,step:session.step,data:session.data});}\nasync function clearSession(){delete mem[chatId];session={step:'idle',data:{}};await call('clearExpenseSession',{chat_id:chatId});}\nconst CATS=[{key:'إيجار',re:/إيجار|ايجار/},{key:'مرتبات',re:/مرتب|رواتب|أجور|اجور/},\n{key:'خامات',re:/خامات|بضاعة|مواد|مشتريات/},{key:'نقل',re:/نقل|مواصلات|بنزين|شحن|توصيل/},\n{key:'تسويق',re:/تسويق|إعلان|اعلان|دعاية/},{key:'فواتير خدمات',re:/كهرباء|مياه|نت|انترنت|تليفون|خدمات/},\n{key:'صيانة',re:/صيانة|تصليح/},{key:'مبيعات',re:/مبيعات|بيع|فاتورة بيع/}];\nconst CAT_LIST='إيجار — مرتبات — خامات — نقل — تسويق — فواتير خدمات — صيانة — أخرى';\nconst WELCOME='أهلًا بيك 👋 أنا مساعد الفواتير والمصاريف.\\nابعتلي مصروف أو فاتورة وأنا أسجلها في الشيت: اكتب /add وابدأ، أو اكتب على طول زي «صرفت 500 نقل»، أو ابعت صورة الفاتورة.\\n/report تقرير الشهر — /list آخر القيود.';\nfunction parseAmount(t){const m=String(t).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).match(/(\\d+(?:\\.\\d+)?)/);return m?parseFloat(m[1]):NaN;}\nfunction findCat(t){const h=CATS.find(c=>c.re.test(t));return h?h.key:'';}\nfunction cairoDate(){return new Date().toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'});}\nlet reply='',alertText='',entryInfo=null;\nconst cmd=lower.split(/\\s+/)[0].replace(/@.*$/,'');\nasync function record(d){\n  const entryId='EXP-'+Date.now().toString(36).toUpperCase();\n  const entry={entry_id:entryId,time:new Date().toISOString(),chat_id:chatId,\n    type:d.type||'expense',amount:Number(d.amount)||0,category:d.category||'أخرى',\n    note:d.note||'',photo_file_id:d.photo_file_id||'',date:cairoDate(),status:'recorded'};\n  const res=await call('addExpense',{entry});\n  const recorded=!!(res&&res.ok&&res.recorded);\n  if(!recorded)memEntries.push(entry);\n  entryInfo=Object.assign({},entry,{recorded});\n  const kind=entry.type==='invoice'?'فاتورة':'مصروف';\n  reply='اتسجل ✅\\n'+kind+': '+entry.amount+' جنيه — '+entry.category\n    +(entry.note?'\\nملحوظة: '+entry.note:'')\n    +(entry.photo_file_id?'\\nالصورة محفوظة مع القيد 📷':'')\n    +'\\nرقم القيد: '+entryId+'\\nاكتب /report لتقرير الشهر.';\n  alertText='🧾 قيد جديد ('+kind+')\\nالمبلغ: '+entry.amount+' جنيه — '+entry.category\n    +(entry.note?'\\nملحوظة: '+entry.note:'')+'\\nرقم القيد: '+entryId+'\\nchat_id: '+chatId\n    +(recorded?'\\nاتسجل في الشيت ✅':'\\n⚠️ لسه متسجلش في الشيت (نشر سكربت المصاريف مطلوب)');\n  await clearSession();\n}\nif(cmd==='/start'){reply=WELCOME;}\nelse if(cmd==='/cancel'){await clearSession();reply='اتلغى. اكتب /add لو عايز تسجل قيد جديد.';}\nelse if(cmd==='/stats'){\n  if(fromId!==OWNER)reply='الأمر ده لصاحب الشغل بس.';\n  else{const res=await call('getExpenseStats',{});\n    if(res&&res.ok&&res.stats){const s=res.stats;\n      reply='📊 إحصائيات الفواتير والمصاريف\\nالقيود: '+s.total_entries\n      +'\\nإجمالي المصاريف: '+s.total_expenses+' جنيه ('+s.expense_count+')'\n      +'\\nإجمالي الفواتير: '+s.total_invoices+' جنيه ('+s.invoice_count+')'\n      +'\\nالصافي: '+s.net+' جنيه\\nبصورة: '+s.with_photo;}\n    else reply='مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر).';}\n}\nelse if(cmd==='/report'){\n  const month=cairoDate().slice(0,7);\n  const res=await call('getExpenseStats',{month});\n  if(res&&res.ok&&res.stats){const s=res.stats;\n    const cats=Object.keys(s.by_category||{}).map(k=>'• '+k+': '+s.by_category[k]+' جنيه').join('\\n')||'لا يوجد';\n    reply='🧾 تقرير شهر '+month+'\\nمصاريف: '+s.month_expenses+' جنيه\\nفواتير: '+s.month_invoices\n      +' جنيه\\nالصافي: '+(s.month_invoices-s.month_expenses)+' جنيه\\nحسب التصنيف:\\n'+cats;}\n  else reply='مش قادر أجيب التقرير دلوقتي (السكربت لسه محتاج نشر).';\n}\nelse if(cmd==='/list'){\n  const res=await call('getExpenses',{chat_id:chatId});\n  const rows=(res&&res.ok&&Array.isArray(res.entries))?res.entries:memEntries.filter(e=>String(e.chat_id)===chatId);\n  reply=rows.length?('آخر القيود:\\n'+rows.slice(-5).reverse().map(e=>\n    '• '+(e.type==='invoice'?'فاتورة':'مصروف')+' '+e.amount+' جنيه — '+e.category+' ('+e.entry_id+')').join('\\n'))\n    :'لسه مفيش قيود. اكتب /add وسجل أول قيد.';\n}\nelse if(cmd==='/add'||(session.step==='idle'&&photoId&&!text)){\n  session={step:'await_type',data:{photo_file_id:photoId}};await saveSession();\n  reply=(photoId?'وصلت الصورة 📷 ':'تمام 👋 ')+'ده مصروف ولا فاتورة بيع؟\\nاكتب: مصروف — فاتورة';\n}\nelse if(session.step==='await_type'){\n  if(/فاتورة|بيع|دخل/.test(text))session.data.type='invoice';\n  else if(/مصروف|صرفت|دفعت/.test(text))session.data.type='expense';\n  else{reply='أنا مساعد الفواتير والمصاريف 🧾 اكتب: مصروف — فاتورة، ونكمل على طول.';return finish();}\n  if(photoId)session.data.photo_file_id=photoId;\n  session.step='await_amount';await saveSession();reply='المبلغ كام جنيه؟';\n}\nelse if(session.step==='await_amount'){\n  const amt=parseAmount(text);\n  if(!(amt>0))reply='اكتب المبلغ برقم، زي 500.';\n  else{session.data.amount=amt;if(photoId)session.data.photo_file_id=photoId;\n    session.step='await_category';await saveSession();\n    reply='تصنيفه إيه؟\\n'+CAT_LIST+'\\nأو اكتبه بكلامك.';}\n}\nelse if(session.step==='await_category'){\n  if(!text&&!photoId)reply='اكتب التصنيف: '+CAT_LIST;\n  else{session.data.category=findCat(text)||text||'أخرى';\n    if(photoId)session.data.photo_file_id=photoId;\n    session.step='await_note';await saveSession();\n    reply='ملحوظة؟ اكتبها، أو ابعت صورة الفاتورة، أو اكتب «بدون».';}\n}\nelse if(session.step==='await_note'){\n  if(photoId)session.data.photo_file_id=photoId;\n  session.data.note=(/^(بدون|لا|لأ)$/.test(text.trim()))?'':text;\n  await record(session.data);\n}\nelse if(session.step==='idle'&&/(صرفت|دفعت|مصروف|فاتورة|بعت)/.test(text)&&parseAmount(text)>0){\n  // Quick entry: «صرفت 500 نقل» / «فاتورة 2000 مبيعات»\n  const d={type:/فاتورة|بعت/.test(text)?'invoice':'expense',amount:parseAmount(text),\n    category:findCat(text)||'أخرى',note:text,photo_file_id:photoId};\n  await record(d);\n}\nelse if(/شكرا|شكراً|تمام|ماشي|اوك|حاضر|مع السلامة/.test(text)&&text.length<25){\n  reply='العفو 🙏 لو عايز تسجل مصروف أو فاتورة أنا موجود، اكتب /add.';\n}\nelse if(/سلام|أهلا|اهلا|هاي|مرحبا/.test(text)){reply=WELCOME;}\nelse{\n  reply='أهلًا بيك 👋 أنا مساعد الفواتير والمصاريف، أقدر أسجل مصروف أو فاتورة وأطلع تقرير الشهر. '\n    +'سؤالك خارج تخصصي. اكتب /add للتسجيل أو /report للتقرير.';\n}\nfunction finish(){return[{json:{source:input.source,chat_id:chatId,reply,alert_text:alertText,has_alert:!!alertText,entry:entryInfo,step:session.step,script_ready:scriptReady}}];}\nreturn finish();\n"
+      },
+      "id": "code-—-expenses-conversation",
+      "name": "Code — Expenses Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-(expenses-bot)",
+      "name": "Telegram — Reply (Expenses Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Expenses Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,entry:$json.entry,alert_text:$json.alert_text,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.has_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-has-owner-alert",
+      "name": "IF — Has Owner Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-owner-(wake-up-bot)",
+      "name": "Telegram — Alert Owner (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Expenses Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Expenses Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Expenses Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Expenses Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Has Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply (Expenses Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Owner (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

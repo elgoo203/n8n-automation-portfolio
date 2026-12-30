@@ -1,0 +1,1277 @@
+{
+  "name": "Forge Social & Web AI Pro (Portfolio)",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "56b45682-9cf1-4b9d-960c-2efec050eec6",
+      "name": "Sticky — Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -360
+      ],
+      "parameters": {
+        "content": "## Forge Social & Web AI Pro v1.0 — Setup (portfolio)\n1. Meta verify: GET /webhook/forge-meta-verify?hub.mode=subscribe&hub.verify_token=forge_verify_token_change_me&hub.challenge=1234\n2. Events: POST /webhook/forge-events {source, channel, client_id/page_id, sender_name, text}\n3. Clients/keywords mirrored in sheet tabs clients/keywords; leads written to sheet tab leads via Apps Script addLead.\n4. Reply engine is RULE-BASED placeholder — swap for AI Agent + Gemini when a key exists.\n5. Meta comment/DM HTTP nodes are DISABLED until a Page Token exists.\n6. Telegram channel: message @youssef_forge_ai_bot (demo client clinic-demo); /start shows examples. Alerts stay on the Wake Up bot.",
+        "height": 320,
+        "width": 560,
+        "color": 5
+      }
+    },
+    {
+      "id": "692d4386-840b-4cd7-99c9-3907f9686939",
+      "name": "Webhook — Meta Verification (GET)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        -160
+      ],
+      "parameters": {
+        "httpMethod": "GET",
+        "path": "forge-meta-verify",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "bef9d817-240c-4195-89f2-4f3d6ebb8110",
+      "name": "IF — Valid Verify Token?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        260,
+        -160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "8140b8bf-5559-4e3c-ad7b-5b5d1a231965",
+              "leftValue": "={{ $json.query['hub.verify_token'] }}",
+              "rightValue": "forge_verify_token_change_me",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e56faef4-50ab-4c6c-ba0f-7c49d0bc97cd",
+      "name": "Respond — Hub Challenge",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        -240
+      ],
+      "parameters": {
+        "respondWith": "text",
+        "responseBody": "={{ $json.query['hub.challenge'] }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "817559ce-edd0-4e21-b990-e614c493672b",
+      "name": "Respond — Forbidden (403)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        520,
+        -80
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({error:\"bad verify token\"}) }}",
+        "options": {
+          "responseCode": 403
+        }
+      }
+    },
+    {
+      "id": "4b83bca3-ebc9-4bb9-a21a-391a86438214",
+      "name": "Webhook — Social & Web Events (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "forge-events",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "4e129ad6-6e32-43d7-b3a2-09ac0d184f71",
+      "name": "Set — Defaults",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        260,
+        160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "abf2ded4-9392-4a7e-a0d3-b3d4e9225b2f",
+              "name": "received_via",
+              "type": "string",
+              "value": "forge-events"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "2e85473d-e403-4ac6-8a87-154558426407",
+      "name": "Code — Normalize Social & Web Event",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        160
+      ],
+      "parameters": {
+        "jsCode": "\nconst b = $input.first().json.body || $input.first().json;\nconst q = $input.first().json.query || {};\nlet ev = {};\nif (b.object === 'page' || b.object === 'instagram') {\n  const entry = (b.entry || [])[0] || {};\n  const msg = (entry.messaging || [])[0];\n  const chg = (entry.changes || [])[0];\n  if (msg) ev = { source: b.object === 'instagram' ? 'instagram' : 'facebook',\n    channel: 'dm', page_id: entry.id, sender_id: msg.sender && msg.sender.id,\n    sender_name: '', text: (msg.message && msg.message.text) || '', event_id: msg.message && msg.message.mid };\n  else if (chg) { const v = chg.value || {};\n    ev = { source: b.object === 'instagram' ? 'instagram' : 'facebook', channel: 'comment',\n      page_id: entry.id, sender_id: v.from && v.from.id, sender_name: (v.from && v.from.name) || '',\n      text: v.message || v.text || '', comment_id: v.comment_id || v.id, event_id: v.comment_id || v.id }; }\n} else {\n  ev = { source: b.source || 'website', channel: b.channel || 'website',\n    page_id: b.page_id || b.client_id || '', client_id: b.client_id || '',\n    sender_id: b.sender_id || b.session_id || 'web-visitor', sender_name: b.sender_name || b.name || '',\n    text: b.text || b.message || '', comment_id: b.comment_id || '', event_id: b.event_id || '' };\n}\nev.text = String(ev.text || '').trim();\nev.received_at = new Date().toISOString();\nreturn [{ json: ev }];\n"
+      }
+    },
+    {
+      "id": "58ccf104-c884-45e8-818b-0391da3fc94d",
+      "name": "IF — Actionable Lead?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        160
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "19361dd9-3446-4469-924d-ab7ea4a6f431",
+              "leftValue": "={{ String(($json.text||\"\").length > 0) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "70371b7e-b28c-43a7-861c-38547e54018e",
+      "name": "Respond — Ignored Event",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,ignored:true}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "4b7cbe51-f3a1-4f2c-9671-2c370010952a",
+      "name": "Telegram Trigger — Forge Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Forge Social AI Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "94369af4-c15e-47d7-b3e1-988f9e4b49a6",
+      "name": "Code — Normalize Telegram Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        460
+      ],
+      "parameters": {
+        "jsCode": "\n// Telegram channel: same unified shape as social/web events.\n// Telegram demo = Youssef AI assistant for automation services.\nconst msg = $input.first().json.message || {};\nconst text = String(msg.text || '').trim();\nif (!text) return []; // photos/stickers/etc: nothing to process\nconst from = msg.from || {};\nconst name = [from.first_name, from.last_name].filter(Boolean).join(' ');\nreturn [{ json: {\n  source: 'telegram', channel: 'telegram',\n  page_id: '', client_id: 'youssef-ai',\n  sender_id: String(from.id || ''), sender_name: name,\n  chat_id: String((msg.chat || {}).id || ''),\n  text, comment_id: '', event_id: String(msg.message_id || ''),\n  is_start: text === '/start' || text.startsWith('/start '),\n  received_at: new Date().toISOString(),\n} }];\n"
+      }
+    },
+    {
+      "id": "031c2991-a017-40ff-9355-04446f040d61",
+      "name": "IF — Start Command?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        520,
+        460
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "281ff760-68f9-4900-b932-82b100853003",
+              "leftValue": "={{ String($json.is_start) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7ec40274-f8b4-49ee-8aff-4e092baf0490",
+      "name": "Telegram — Welcome (Forge Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        780,
+        560
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ 'أهلًا بيك 👋 أنا مساعد يوسف الذكي.\\nيوسف بيبني أنظمة أتمتة وبوتات رسايل تشيل الشغل المتكرر من على فريقك: رد على العملاء، حجوزات، طلبات، متابعة عملاء، وتقارير.\\nاسألني عن الخدمات أو المشاريع أو الأسعار، أو قولي نشاطك إيه وأقولك إيه اللي ممكن يتأتمت فيه.' }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Forge Social AI Bot"
+        }
+      }
+    },
+    {
+      "id": "b305c741-3481-4f25-b6a7-4b5c7a684436",
+      "name": "Code — Read Clients Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1040,
+        80
+      ],
+      "parameters": {
+        "jsCode": "\n// Mirror of sheet tab \"clients\" — move to Sheets read once a credential exists.\nconst CLIENTS = [\n { client_id:'youssef-ai', name:'يوسف محمد — أتمتة وبوتات', page_id:'youssef_ai_demo', bot_paused:false,\n   info:'خدمات يوسف: بوتات رسايل ذكية، أتمتة طلبات وحجوزات، متابعة عملاء CRM، تسجيل في جوجل شيت، تنبيهات وتقارير' },\n { client_id:'clinic-demo', name:'عيادة النور (تجريبي)', page_id:'page_clinic_demo', bot_paused:false,\n   info:'الكشف 300 جنيه، الحجز يوميًا من 10 صباحًا لـ10 مساءً، العنوان: مدينة نصر' },\n { client_id:'salon-demo', name:'صالون لينا (تجريبي)', page_id:'page_salon_demo', bot_paused:true,\n   info:'قص الشعر 200 جنيه، الحجز بالميعاد' },\n];\nconst ev = $input.first().json;\nconst c = CLIENTS.find(x => x.client_id === ev.client_id || x.page_id === ev.page_id) || null;\nreturn [{ json: { ...ev, client_found: !!c, client: c } }];\n"
+      }
+    },
+    {
+      "id": "aa40da2a-82ec-4524-be39-16322685eb63",
+      "name": "IF — Client Found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1300,
+        80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "2c12f6fd-4742-49d0-8496-031b1525b593",
+              "leftValue": "={{ String($json.client_found) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d19680e3-4293-4cb8-bec7-e53c70f9294d",
+      "name": "Telegram — Unknown Client Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ '⚠️ Forge: رسالة من عميل غير معروف\\nالمصدر: ' + $json.source + '/' + $json.channel + '\\npage/client: ' + ($json.page_id||$json.client_id) + '\\nالرسالة: ' + $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    },
+    {
+      "id": "c6c126ad-8554-4567-b8b1-4418d7c1b034",
+      "name": "Respond — Unknown Client Ignored",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1820,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,ignored:\"unknown_client\"}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "0da83831-02a4-4bd5-8fac-4a54927b6a76",
+      "name": "Code — Keyword Library + Match",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1560,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\n// Mirror of sheet tab \"keywords\". Telegram demo (youssef-ai) uses automation intents.\nconst ev = $input.first().json;\nconst t = String(ev.text || '');\nconst tl = t.toLowerCase();\nlet intent = 'general', keyword = '';\nif (ev.client_id === 'youssef-ai') {\n  const RULES = [\n    ['call', ['مكالمة','مكالمه','نتكلم','اتصال','كلمني','zoom','زوم','اجتماع','موعد مع يوسف','احجز مكالمة','حجز مكالمة']],\n    ['contact', ['تواصل','رقمك','رقم يوسف','واتساب','whatsapp','تليفون','موبايل يوسف','اوصل ليوسف','أوصل']],\n    ['price', ['سعر','بكام','تكلفة','تكلفه','كام يكلف','الأسعار','اسعار','price','cost']],\n    ['benefit', ['يفيد','هيفيد','فايدة','فايده','ليه','ازاي يساعد','ازاي يفيد','يوفر','نشاطي','شغلي','عندي محل','عندي عيادة','عندي مطعم','عندي شركة']],\n    ['projects', ['مشاريع','مشروع','أعمال','اعمال','بورتفوليو','portfolio','عملت ايه','شغل يوسف','نماذج']],\n    ['services', ['خدمات','خدمة','بتعمل ايه','بيعمل ايه','تعمل ايه','تقدر تعمل','ممكن تعمل','أتمتة','اتمتة','automation','بوت','chatbot']],\n    ['start', ['عايز ابدأ','عايز ابدا','نبدأ','نبدا','اشتغل معاك','اشتغل مع يوسف','اطلب خدمة','عايز بوت','محتاج بوت','محتاج أتمتة','محتاج اتمتة']],\n    ['complaint', ['شكوى','زعلان','مشكلة','مشكله']],\n    ['thanks', ['شكرا','شكراً','متشكر','تمام','ماشي','اوك','أوك','حاضر','مع السلامة','مع السلامه','تصبح على خير']],\n    ['greeting', ['سلام','اهلا','أهلا','هاي','صباح','مساء','ازيك','عامل ايه']],\n    ['who', ['مين يوسف','يوسف مين','انت مين','إنت مين','مين انت']],\n  ];\n  for (const [name, keys] of RULES) {\n    const k = keys.find(x => tl.includes(x.toLowerCase()));\n    if (k) { intent = name; keyword = k; break; }\n  }\n} else {\n  const KEYWORDS = [\n    ['سعر','price'],['بكام','price'],['حجز','booking'],['احجز','booking'],['ميعاد','booking'],\n    ['عنوان','address'],['فين','address'],['شكوى','complaint'],['زعلان','complaint'],\n    ['اشتري','buy'],['اطلب','buy'],['رقم','phone'],['تليفون','phone'],\n    ['سلام','greeting'],['اهلا','greeting'],['أهلا','greeting'],['هاي','greeting'],\n  ];\n  const hit = KEYWORDS.find(([k]) => t.includes(k));\n  intent = hit ? hit[1] : 'general'; keyword = hit ? hit[0] : '';\n}\nconst skip = ev.channel === 'comment' && intent === 'general';\nreturn [{ json: { ...ev, intent, keyword, skip_comment: skip } }];\n"
+      }
+    },
+    {
+      "id": "4f5e7951-21fc-43e7-b754-e78cd35e991f",
+      "name": "IF — Skip Comment?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1820,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "0ba56d73-5555-4a35-bf67-c61fa03b5b39",
+              "leftValue": "={{ String($json.skip_comment) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d772a22b-d50f-476a-ae44-9d74ddf930f0",
+      "name": "Respond — Skipped Comment",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2080,
+        140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,skipped:true}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "f9d88b3e-494b-4480-b8f5-3efebd61048a",
+      "name": "IF — Bot Paused?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2080,
+        -80
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "7ade0945-5269-474d-90a6-402f0fcefa24",
+              "leftValue": "={{ String($json.client.bot_paused) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "228be4d6-a89d-497e-ba5e-4e4edeb26b03",
+      "name": "Telegram — Paused Lead Notice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2340,
+        60
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ '⏸️ Forge: ليد وصل والبوت موقوف\\nالعميل: ' + $json.client.name + '\\nالرسالة: ' + $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    },
+    {
+      "id": "b36752f5-9f9c-4190-8237-e4f210973536",
+      "name": "Respond — Bot Paused",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2600,
+        60
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,paused:true}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "6c5c6f9a-c34d-4c07-af08-fea5d7f5baa2",
+      "name": "Code — Reply Engine (rules, AI placeholder)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2340,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "\n// Rule-based reply engine — PLACEHOLDER for AI Agent + Gemini (no LLM key yet).\n// Telegram demo persona: Youssef's smart assistant for automation services.\nconst ev = $input.first().json;\nconst info = ev.client.info;\nconst shortName = ev.client.name.replace(/\\s*\\(.*\\)\\s*$/, '');\nlet reply, needs_human = false, lead_class = 'cold';\nif (ev.client_id === 'youssef-ai') {\n  const R = {\n    thanks: 'العفو 🙏 لو احتجت أي حاجة في الأتمتة أو البوتات أنا موجود.',\n    greeting: 'أهلًا بيك 👋 أنا مساعد يوسف الذكي. يوسف بيبني بوتات وأنظمة أتمتة للأنشطة: رد على العملاء، طلبات وحجوزات، ومتابعة وتقارير من غير شغل يدوي. تحب تعرف الخدمات ولا عندك نشاط معين في بالك؟',\n    who: 'يوسف محمد بيبني أنظمة أتمتة وبوتات رسايل بـ n8n: البوت يرد على العميل، يسجل الطلب أو الحجز في شيت، وينبه صاحب النشاط على طول. وأنا مساعده هنا، اسألني عن أي خدمة أو مشروع.',\n    services: 'يوسف يقدر يبني لك:\\n• بوت رسايل يرد على العملاء ويسجل الليدز\\n• نظام طلبات أو حجوزات من غير حجز مزدوج، مع تأكيد وتذكير\\n• متابعة عملاء تلقائية بعد يوم و3 أيام\\n• تسجيل كل حاجة في جوجل شيت مع إحصائيات\\n• تنبيهات وتقارير يومية\\nنشاطك إيه؟ أقولك أنسب حاجة ليه.',\n    projects: 'من مشاريع يوسف اللي شغالة فعلًا: بوت حجوزات عيادة، بوت طلبات لوحات مرسومة، أتمتة طلبات مطعم، نظام مراقبة خدمات بتنبيهات، ومساعد صباحي يومي. تقدر تشوفهم في البورتفوليو: https://youssef-automation.pages.dev/ — تحب أشرحلك مشروع معين؟',\n    price: 'السعر بيختلف حسب النظام اللي محتاجه: بوت رد بسيط غير نظام طلبات وحجوزات كامل. قولي نشاطك وإيه اللي عايز تأتمته، وأنا أوصل طلبك ليوسف يديك سعر دقيق. أو كلمه واتساب على YOUR_PHONE_NUMBER.',\n    benefit: 'الفكرة ببساطة: الشغل المتكرر يمشي لوحده. العميل يسأل أو يطلب في أي وقت، البوت يرد ويسجل في الشيت، وانت يوصلك تنبيه بس لما فيه حاجة مهمة. كده مفيش طلب بيضيع ومفيش رد بيتأخر. نشاطك نوعه إيه؟',\n    contact: 'تقدر توصل ليوسف واتساب أو مكالمة على YOUR_PHONE_NUMBER، أو شوف شغله هنا: https://youssef-automation.pages.dev/ . ولو سيبتلي اسمك ونشاطك هنا، هوصله طلبك على طول.',\n    call: 'تمام ✅ سيبلي اسمك ورقم موبايلك والوقت اللي يناسبك، وأنا أوصل طلب المكالمة ليوسف يأكد معاك. أو كلمه مباشرة واتساب: YOUR_PHONE_NUMBER.',\n    start: 'ممتاز 🎉 قولي نشاطك إيه وإيه أكتر حاجة بتاخد وقتك في الشغل اليومي، وأنا أوصلها ليوسف يجهزلك تصور وسعر. ولو حابب تكلمه على طول: YOUR_PHONE_NUMBER واتساب.',\n    complaint: 'حقك علينا 🙏 وصلت رسالتك، ويوسف هيتابع معاك بنفسه. لو الموضوع مستعجل كلمه واتساب: YOUR_PHONE_NUMBER.',\n    general: 'أنا مساعد يوسف الذكي، تخصصي أشرحلك خدمات الأتمتة والبوتات اللي بيبنيها وأوصلك بيه. سؤالك ده برا تخصصي، بس اسألني عن الخدمات أو المشاريع أو الأسعار وأنا أجاوبك على طول.',\n  };\n  reply = R[ev.intent] || R.general;\n  needs_human = ev.intent === 'complaint' || ev.intent === 'call';\n  lead_class = (ev.intent === 'call' || ev.intent === 'start') ? 'hot'\n    : (ev.intent === 'price' || ev.intent === 'contact' || ev.intent === 'complaint' || ev.intent === 'benefit') ? 'warm' : 'cold';\n} else {\n  const replies = {\n    price: 'أهلًا بيك 👋 ' + info + '. تحب أحجزلك ميعاد؟',\n    booking: 'تمام ✅ ابعتلي اسمك ورقمك واليوم اللي يناسبك وأنا أأكدلك الحجز. ' + info,\n    address: 'أهلًا بيك 📍 ' + info,\n    phone: 'تقدر تكلمنا أو تبعتلنا هنا وهنرد عليك على طول 📞 ' + info,\n    buy: 'ممتاز 🎉 ابعتلي اسمك ورقمك وهنكمل معاك فورًا. ' + info,\n    complaint: 'حقك علينا 🙏 وصلنا كلامك وحد من الفريق هيتواصل معاك بنفسه لحل المشكلة.',\n    greeting: 'أهلًا بيك 👋 أنا مساعد ' + shortName + '، أقدر أساعدك في الحجز والأسعار والعنوان ومواعيد العمل. تحب أساعدك في إيه؟',\n    general: 'أهلًا بيك 👋 أنا مساعد ' + shortName + '، أقدر أساعدك في الحجز والأسعار والعنوان ومواعيد العمل. سؤالك خارج تخصصي، تحب أساعدك في حاجة من دول؟',\n  };\n  reply = replies[ev.intent] || replies.general;\n  needs_human = ev.intent === 'complaint';\n  lead_class = (ev.intent === 'buy' || ev.intent === 'booking') ? 'hot'\n    : (ev.intent === 'price' || ev.intent === 'complaint') ? 'warm' : 'cold';\n}\nreturn [{ json: { ...ev, reply, needs_human, lead_class,\n  alert_text: '🔥 ليد ' + lead_class + (needs_human ? ' + محتاج إنسان' : '') +\n    '\\nالعميل: ' + ev.client.name + '\\nالمصدر: ' + ev.source + '/' + ev.channel +\n    '\\nمن: ' + (ev.sender_name || ev.sender_id) + '\\nالرسالة: ' + ev.text +\n    '\\nالنية: ' + ev.intent + '\\nالرد: ' + reply } }];\n"
+      }
+    },
+    {
+      "id": "1d093085-82d6-4f55-9e55-6769acacc707",
+      "name": "Code — Upsert Lead CRM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2600,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "\nconst ev = $input.first().json;\nconst row = {\n  lead_id: 'LEAD-' + Date.now().toString(36).toUpperCase(),\n  time: ev.received_at, client_id: ev.client.client_id, source: ev.source,\n  channel: ev.channel, sender_id: ev.sender_id, sender_name: ev.sender_name,\n  message: ev.text, intent: ev.intent, lead_class: ev.lead_class,\n  needs_human: ev.needs_human, reply: ev.reply, status: 'new',\n};\nreturn [{ json: { ...ev, crm_row: row, crm_status: 'row_ready' } }];\n"
+      }
+    },
+    {
+      "id": "5752cedf-e59a-497b-803e-a868ac14b0f9",
+      "name": "Code — Save Lead to Sheet",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2860,
+        -160
+      ],
+      "parameters": {
+        "jsCode": "\n// Write the lead to sheet tab \"leads\" via Apps Script addLead.\n// Status is explicit: 'recorded' only when the script confirms, otherwise\n// 'sheet_write_failed: ...' — never faked.\nconst ev = $input.first().json;\nlet crm_status, crm_response = null;\ntry {\n  const res = await this.helpers.httpRequest({\n    method: 'POST',\n    url: \"https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec\",\n    body: { source: 'forge-social', action: 'addLead', key: \"YOUR_MONITOR_KEY\", lead: ev.crm_row },\n    json: true,\n    timeout: 15000,\n  });\n  crm_response = res;\n  crm_status = (res && res.ok && res.recorded)\n    ? 'recorded'\n    : 'sheet_write_failed: ' + JSON.stringify(res);\n} catch (e) {\n  crm_status = 'sheet_write_failed: ' + (e.code || e.message || String(e));\n}\nreturn [{ json: { ...ev, crm_status, crm_response } }];\n"
+      }
+    },
+    {
+      "id": "548f25b0-9dc5-4028-937d-1b96bc86435d",
+      "name": "IF — Hot Lead or Needs Human?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3380,
+        -300
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "2172975d-542f-484d-9f18-35b2bd5b4215",
+              "leftValue": "={{ $json.lead_class }}",
+              "rightValue": "hot",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            },
+            {
+              "id": "5aa9c45a-5163-4ba7-a4a1-5841307580e0",
+              "leftValue": "={{ String($json.needs_human) }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "dc427118-c551-4097-bfb7-a328b6899ba2",
+      "name": "Telegram — Alert Responsible Person",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3120,
+        -300
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    },
+    {
+      "id": "ac08fb63-03eb-48b2-b802-47803feae7ae",
+      "name": "Switch — Route Reply by Origin",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        3120,
+        -60
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "09167b6b-b306-493b-b57d-7c17eaf21e62",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "comment",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "comment"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "7f12463f-cd75-4158-856d-73788c4985c9",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "dm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "dm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": false,
+                  "leftValue": "",
+                  "typeValidation": "loose"
+                },
+                "conditions": [
+                  {
+                    "id": "c846d7fa-3118-4b96-b009-578021d24685",
+                    "leftValue": "={{ $json.channel }}",
+                    "rightValue": "telegram",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "telegram"
+            }
+          ]
+        },
+        "options": {
+          "fallbackOutput": "extra"
+        }
+      }
+    },
+    {
+      "id": "88e3ad4e-a977-4598-8be2-9b49d3071319",
+      "name": "HTTP — Get Page Token (Comment) [disabled]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        4160,
+        -140
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.facebook.com/v21.0/me?fields=access_token&access_token=PAGE_TOKEN_HERE",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "653b4dcf-46e1-403c-9aca-ff4cf839fd20",
+      "name": "HTTP — Reply Comment [disabled]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3380,
+        -140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $json.comment_id }}/comments",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({message: $json.reply, access_token: \"YOUR_SECRET\"}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "f2cc261a-3503-46d1-8ed2-5e2eab04482d",
+      "name": "HTTP — Private Reply (Comment) [disabled]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3640,
+        -140
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $json.page_id }}/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({recipient:{comment_id:$json.comment_id}, message:{text:$json.reply}, access_token:\"YOUR_SECRET\"}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "d1c863f4-60af-4edd-98ea-b5806cf13fa1",
+      "name": "Respond — Comment Queued (demo)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3900,
+        -140
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,channel:\"comment\",demo:true,reply:$json.reply,lead_class:$json.lead_class,intent:$json.intent}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "a9d9073b-d034-46ca-8fc6-d5f1e6c965b8",
+      "name": "HTTP — Get Page Token (DM) [disabled]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3900,
+        20
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://graph.facebook.com/v21.0/me?fields=access_token&access_token=PAGE_TOKEN_HERE",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "095abf50-9880-4926-8bbb-280c6f8dc260",
+      "name": "HTTP — Reply DM [disabled]",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3380,
+        20
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/v21.0/{{ $json.page_id }}/messages",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({recipient:{id:$json.sender_id}, message:{text:$json.reply}, access_token:\"YOUR_SECRET\"}) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "disabled": true
+    },
+    {
+      "id": "0be29d0f-8c1a-4919-8d23-a3ab3f93f776",
+      "name": "Respond — DM Queued (demo)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3640,
+        20
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,channel:\"dm\",demo:true,reply:$json.reply,lead_class:$json.lead_class,intent:$json.intent}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "2546e42d-12e2-4ee9-bb35-c8d17cdea2cf",
+      "name": "Telegram — Reply to Customer (Forge Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3380,
+        340
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Forge Social AI Bot"
+        }
+      }
+    },
+    {
+      "id": "62741f51-6402-4806-8e22-7965a6092f81",
+      "name": "Respond — Website JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        3380,
+        180
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,channel:\"website\",reply:$json.reply,lead_class:$json.lead_class,intent:$json.intent,needs_human:$json.needs_human,crm_status:$json.crm_status,lead_id:$json.crm_row.lead_id}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook — Meta Verification (GET)": {
+      "main": [
+        [
+          {
+            "node": "IF — Valid Verify Token?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Valid Verify Token?": {
+      "main": [
+        [
+          {
+            "node": "Respond — Hub Challenge",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Forbidden (403)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Social & Web Events (POST)": {
+      "main": [
+        [
+          {
+            "node": "Set — Defaults",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set — Defaults": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Social & Web Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Social & Web Event": {
+      "main": [
+        [
+          {
+            "node": "IF — Actionable Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Actionable Lead?": {
+      "main": [
+        [
+          {
+            "node": "Code — Read Clients Config",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Ignored Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Read Clients Config": {
+      "main": [
+        [
+          {
+            "node": "IF — Client Found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Client Found?": {
+      "main": [
+        [
+          {
+            "node": "Code — Keyword Library + Match",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram — Unknown Client Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram — Unknown Client Alert": {
+      "main": [
+        [
+          {
+            "node": "Respond — Unknown Client Ignored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Keyword Library + Match": {
+      "main": [
+        [
+          {
+            "node": "IF — Skip Comment?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Skip Comment?": {
+      "main": [
+        [
+          {
+            "node": "Respond — Skipped Comment",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Bot Paused?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Bot Paused?": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Paused Lead Notice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Code — Reply Engine (rules, AI placeholder)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram — Paused Lead Notice": {
+      "main": [
+        [
+          {
+            "node": "Respond — Bot Paused",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Reply Engine (rules, AI placeholder)": {
+      "main": [
+        [
+          {
+            "node": "Code — Upsert Lead CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Upsert Lead CRM": {
+      "main": [
+        [
+          {
+            "node": "Code — Save Lead to Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Save Lead to Sheet": {
+      "main": [
+        [
+          {
+            "node": "IF — Hot Lead or Needs Human?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Switch — Route Reply by Origin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Hot Lead or Needs Human?": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Responsible Person",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Switch — Route Reply by Origin": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Get Page Token (Comment) [disabled]",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "HTTP — Get Page Token (DM) [disabled]",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram — Reply to Customer (Forge Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Website JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Get Page Token (Comment) [disabled]": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Reply Comment [disabled]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Reply Comment [disabled]": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Private Reply (Comment) [disabled]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Private Reply (Comment) [disabled]": {
+      "main": [
+        [
+          {
+            "node": "Respond — Comment Queued (demo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Get Page Token (DM) [disabled]": {
+      "main": [
+        [
+          {
+            "node": "HTTP — Reply DM [disabled]",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "HTTP — Reply DM [disabled]": {
+      "main": [
+        [
+          {
+            "node": "Respond — DM Queued (demo)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Trigger — Forge Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Telegram Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Telegram Message": {
+      "main": [
+        [
+          {
+            "node": "IF — Start Command?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Start Command?": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Welcome (Forge Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "IF — Actionable Lead?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  },
+  "nodeGroups": [],
+  "activeVersionId": "0b1b055c-7390-4224-9c13-77183e005db3",
+  "versionCounter": 7,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "shared": [
+    {
+      "updatedAt": "2026-12-28T21:40:01.932Z",
+      "createdAt": "2026-12-28T21:40:01.932Z",
+      "role": "workflow:owner",
+      "workflowId": "forgeSocialAI001",
+      "projectId": "qxIaJZfUDd9gqdjO",
+      "project": {
+        "updatedAt": "2026-12-26T01:36:57.503Z",
+        "createdAt": "2026-12-26T01:23:59.300Z",
+        "id": "qxIaJZfUDd9gqdjO",
+        "name": "Youssef mohamed <your-email@example.com>",
+        "type": "personal",
+        "icon": null,
+        "description": null,
+        "customTelemetryTags": [],
+        "creatorId": "c410d694-11c7-4c89-90de-2074ea73654a"
+      }
+    }
+  ],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

@@ -1,0 +1,121 @@
+{
+  "name": "فواتير ومصاريف — تقرير شهري",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "monthsInterval": 1,
+              "triggerAtDayOfMonth": 1,
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "monthly-1st-9am-cairo",
+      "name": "Monthly 1st 9am Cairo",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "expenses-monthly-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-—-monthly-test-(post)",
+      "name": "Webhook — Monthly Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL='https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec'; const KEY='YOUR_MONITOR_KEY';\nasync function script(action,extra){try{const res=await this.helpers.httpRequest({method:'POST',url:APPS_URL,json:true,timeout:20000,body:Object.assign({source:'expenses',key:KEY,action},extra||{})});return typeof res==='string'?JSON.parse(res):res;}catch(e){return{ok:false,error:String((e&&(e.code||e.message))||e)};}}\nconst call=(a,x)=>script.call(this,a,x);\nconst item=$input.first()?$input.first().json:{};\nlet month=(item&&item.body&&item.body.month)||'';\nif(!month){const d=new Date(new Date().toLocaleString('en-US',{timeZone:'Africa/Cairo'}));\n  d.setMonth(d.getMonth()-1);month=d.toISOString().slice(0,7);}\nconst res=await call('getExpenseStats',{month});\nif(!(res&&res.ok&&res.stats))return[];\nconst s=res.stats;\nconst cats=Object.keys(s.by_category||{}).map(k=>'• '+k+': '+s.by_category[k]+' جنيه').join('\\n')||'لا يوجد';\nreturn[{json:{chat_id:'YOUR_TELEGRAM_CHAT_ID',month,text:'🧾 تقرير الفواتير والمصاريف — شهر '+month\n  +'\\nمصاريف: '+s.month_expenses+' جنيه\\nفواتير: '+s.month_invoices+' جنيه'\n  +'\\nالصافي: '+(s.month_invoices-s.month_expenses)+' جنيه\\nحسب التصنيف:\\n'+cats}}];\n"
+      },
+      "id": "code-—-build-monthly-report",
+      "name": "Code — Build Monthly Report",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-send-report-(expenses-bot)",
+      "name": "Telegram — Send Report (Expenses Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Expenses Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Monthly 1st 9am Cairo": {
+      "main": [
+        [
+          {
+            "node": "Code — Build Monthly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Monthly Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Build Monthly Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Build Monthly Report": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Send Report (Expenses Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

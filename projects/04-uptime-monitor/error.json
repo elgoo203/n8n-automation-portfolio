@@ -1,0 +1,78 @@
+{
+  "name": "Uptime Monitor — تنبيه أخطاء النظام",
+  "nodes": [
+    {
+      "id": "e76c55c5-ecd8-42f9-b867-11493516010b",
+      "name": "Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "e2a680c8-ff5b-473d-b660-58341b765c60",
+      "name": "Format Error",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst e = $input.first().json;\nconst ex = e.execution || {};\nconst wf = e.workflow || {};\nreturn [{ json: { text:\n  '⚠️ نظام المراقبة نفسه فشل\\n' +\n  'Workflow: ' + (wf.name || wf.id || 'غير معروف') + '\\n' +\n  'الخطأ: ' + ((ex.error && ex.error.message) || 'غير معروف') + '\\n' +\n  'راجع تنفيذات n8n لمعرفة التفاصيل.' } }];\n"
+      }
+    },
+    {
+      "id": "214d5db0-02c1-4b5f-add4-c1ba1f4d6122",
+      "name": "Send Error Alert",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Format Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Error": {
+      "main": [
+        [
+          {
+            "node": "Send Error Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo"
+  }
+}

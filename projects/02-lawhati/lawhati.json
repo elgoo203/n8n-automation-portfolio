@@ -1,0 +1,301 @@
+{
+  "name": "Lawhati — لوحتي (Telegram Painting Orders)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## لوحتي Lawhati\nبوت طلب لوحات Roma: صورة/وصف، مقاس وسط 400 / كبير 800، النص مقدم.\nقبل التشغيل: 1) انشر Apps Script نسخة لوحتي (نفس الرابط)\n2) اعمل Credential باسم Lawhati Bot وحط التوكن، واربطها بعقدتي التليجرام\n3) انشر الـworkflow. /stats لصاحب البراند بس.",
+        "height": 180,
+        "width": 420,
+        "color": 4
+      },
+      "id": "sticky-note-—-lawhati-setup",
+      "name": "Sticky Note — Lawhati Setup",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -220
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "telegram-trigger-—-lawhati-bot",
+      "name": "Telegram Trigger — Lawhati Bot",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Lawhati Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lawhati-test",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-—-lawhati-test-(post)",
+      "name": "Webhook — Lawhati Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst item = $input.first().json;\nlet msg = item.message || item;\nlet body = item.body || {};\nlet source = 'telegram';\nlet chatId, text = '', photoId = '', caption = '';\nif (body && (body.chat_id || body.text || body.photo_file_id)) {\n  source = 'test';\n  chatId = String(body.chat_id || 'test-chat');\n  text = String(body.text || '');\n  photoId = String(body.photo_file_id || '');\n  caption = String(body.caption || '');\n} else {\n  chatId = String((msg.chat && msg.chat.id) || '');\n  text = String(msg.text || '');\n  caption = String(msg.caption || '');\n  if (Array.isArray(msg.photo) && msg.photo.length) {\n    photoId = String(msg.photo[msg.photo.length - 1].file_id || '');\n  }\n}\nreturn [{ json: { source, chat_id: chatId, text: text.trim(), photo_file_id: photoId, caption: caption.trim() } }];\n"
+      },
+      "id": "code-—-normalize-message",
+      "name": "Code — Normalize Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nconst OWNER = 'YOUR_TELEGRAM_CHAT_ID';\nconst PRICES = { 'وسط': 400, 'كبير': 800 };\nconst input = $input.first().json;\nconst chatId = String(input.chat_id || '');\nconst text = String(input.text || '').trim();\nconst photoId = String(input.photo_file_id || '');\nconst caption = String(input.caption || '').trim();\nconst lower = text.toLowerCase();\n\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'lawhati', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) {\n    return { ok: false, error: String((e && (e.code || e.message)) || e) };\n  }\n}\n// NOTE: `this` binding — script() is called as script.call(this, ...) below.\nconst call = (action, extra) => script.call(this, action, extra);\n\n// Session: sheet-backed, with in-memory fallback if the script is not deployed yet.\nconst mem = globalThis.__lawhatiSessions || (globalThis.__lawhatiSessions = {});\nlet session = mem[chatId] || null;\nlet scriptReady = true;\nconst got = await call('getLawhatiSession', { chat_id: chatId });\nif (got && got.ok) {\n  if (got.session) {\n    let data = {};\n    try { data = JSON.parse(got.session.data_json || '{}'); } catch (e) {}\n    session = { step: got.session.step || 'idle', data };\n  } else if (!session) session = { step: 'idle', data: {} };\n} else {\n  scriptReady = false;\n  if (!session) session = { step: 'idle', data: {} };\n}\nasync function saveSession() {\n  mem[chatId] = session;\n  await call('setLawhatiSession', { chat_id: chatId, step: session.step, data: session.data });\n}\nasync function clearSession() {\n  delete mem[chatId];\n  session = { step: 'idle', data: {} };\n  await call('clearLawhatiSession', { chat_id: chatId });\n}\n\nconst WELCOME = 'أهلًا بيك في لوحتي 🎨\\nأنا مساعد Roma لطلب اللوحات المرسومة.\\n\\n'\n  + 'تقدر تبعت صورة ونرسمهالك، أو توصف الرسمة اللي عايزها.\\n'\n  + 'المقاسات: وسط 400 جنيه — كبير 800 جنيه.\\n'\n  + 'الدفع: النص مقدم قبل الشغل، والنص التاني بعد ما اللوحة تخلص.\\n\\n'\n  + 'اكتب /order عشان تبدأ طلب، و/prices للأسعار، و/myorders لطلباتك.';\nconst PRICES_TEXT = 'أسعار لوحتي 🎨\\nوسط: 400 جنيه (مقدم 200، والباقي 200 بعد ما تخلص)\\n'\n  + 'كبير: 800 جنيه (مقدم 400، والباقي 400 بعد ما تخلص)\\n\\nاكتب /order لبدء طلب.';\n\nlet reply = '', alertText = '', orderInfo = null;\nconst cmd = lower.split(/\\s+/)[0].replace(/@.*$/, '');\n\nif (cmd === '/start') {\n  reply = WELCOME;\n} else if (cmd === '/prices') {\n  reply = PRICES_TEXT;\n} else if (cmd === '/cancel') {\n  await clearSession();\n  reply = 'اتلغى الطلب الحالي. اكتب /order لو عايز تبدأ من جديد.';\n} else if (cmd === '/stats') {\n  if (chatId !== OWNER) {\n    reply = 'الأمر ده لصاحب البراند بس.';\n  } else {\n    const res = await call('getLawhatiStats', {});\n    if (res && res.ok && res.stats) {\n      const s = res.stats;\n      const st = Object.keys(s.by_status || {}).map(k => k + ': ' + s.by_status[k]).join('، ') || 'لا يوجد';\n      reply = '📊 إحصائيات لوحتي\\nعدد الطلبات: ' + s.total_orders\n        + '\\nوسط: ' + s.medium + ' — كبير: ' + s.large\n        + '\\nطلبات بصورة: ' + s.with_photo\n        + '\\nالحالات: ' + st\n        + '\\nإجمالي المبيعات: ' + s.total_sales + ' جنيه'\n        + '\\nالمقدمات: ' + s.total_deposits + ' جنيه'\n        + '\\nالباقي: ' + s.total_remaining + ' جنيه';\n    } else {\n      reply = 'مش قادر أجيب الإحصائيات دلوقتي (السكربت لسه محتاج نشر نسخة لوحتي).';\n    }\n  }\n} else if (cmd === '/myorders') {\n  const res = await call('getLawhatiOrders', { chat_id: chatId });\n  if (res && res.ok && Array.isArray(res.orders) && res.orders.length) {\n    reply = 'طلباتك في لوحتي:\\n' + res.orders.map(o =>\n      '• ' + o.order_id + ' — ' + o.size + ' — ' + o.price + ' جنيه — الحالة: ' + o.status).join('\\n');\n  } else if (res && res.ok) {\n    reply = 'لسه معندكش طلبات. اكتب /order لبدء أول طلب.';\n  } else {\n    reply = 'مش قادر أجيب طلباتك دلوقتي، جرّب كمان شوية.';\n  }\n} else if (cmd === '/order' || (session.step === 'idle' && /(اطلب|طلب|لوحة|لوحه|رسمة|رسمه|ارسم)/.test(text))) {\n  session = { step: 'await_photo_or_desc', data: {} };\n  await saveSession();\n  reply = 'تمام 🎨 ابعت الصورة اللي عايزها تترسم، أو اكتب وصف الرسمة.';\n} else if (session.step === 'await_photo_or_desc') {\n  if (photoId) {\n    session.data.photo_file_id = photoId;\n    session.data.description = caption || 'صورة مرفقة';\n  } else if (text) {\n    session.data.photo_file_id = '';\n    session.data.description = text;\n  } else {\n    reply = 'ابعت صورة أو اكتب وصف الرسمة عشان نكمل.';\n  }\n  if (!reply) {\n    session.step = 'await_size';\n    await saveSession();\n    reply = 'وصلت ✅ اختار المقاس:\\nوسط — 400 جنيه\\nكبير — 800 جنيه\\nاكتب: وسط أو كبير';\n  }\n} else if (session.step === 'await_size') {\n  let size = '';\n  if (/وسط|medium|400/.test(lower)) size = 'وسط';\n  else if (/كبير|large|800/.test(lower)) size = 'كبير';\n  if (!size) {\n    reply = 'اختار مقاس من دول: اكتب «وسط» (400) أو «كبير» (800).';\n  } else {\n    session.data.size = size;\n    session.data.price = PRICES[size];\n    session.step = 'await_name';\n    await saveSession();\n    reply = 'مقاس ' + size + ' بـ' + PRICES[size] + ' جنيه. اسمك إيه؟';\n  }\n} else if (session.step === 'await_name') {\n  if (!text) reply = 'اكتب اسمك عشان نكمل.';\n  else {\n    session.data.customer_name = text;\n    session.step = 'await_phone';\n    await saveSession();\n    reply = 'رقم موبايلك؟';\n  }\n} else if (session.step === 'await_phone') {\n  const digits = text.replace(/[^0-9]/g, '');\n  if (digits.length < 10) reply = 'اكتب رقم موبايل صحيح (10 أرقام على الأقل).';\n  else {\n    session.data.phone = text;\n    session.step = 'await_address';\n    await saveSession();\n    reply = 'عنوان التوصيل؟';\n  }\n} else if (session.step === 'await_address') {\n  if (!text) reply = 'اكتب عنوان التوصيل عشان نكمل.';\n  else {\n    session.data.address = text;\n    session.step = 'await_confirm';\n    await saveSession();\n    const d = session.data;\n    reply = 'راجع طلبك:\\nالمقاس: ' + d.size + ' — ' + d.price + ' جنيه\\n'\n      + 'الرسمة: ' + (d.description || '') + (d.photo_file_id ? ' (فيه صورة مرفقة)' : '') + '\\n'\n      + 'الاسم: ' + d.customer_name + '\\nالموبايل: ' + d.phone + '\\nالعنوان: ' + d.address + '\\n'\n      + 'المقدم: ' + (d.price / 2) + ' جنيه قبل الشغل، والباقي ' + (d.price / 2) + ' بعد ما اللوحة تخلص.\\n\\n'\n      + 'اكتب «تأكيد» لتثبيت الطلب، أو /cancel للإلغاء.';\n  }\n} else if (session.step === 'await_confirm') {\n  if (/تأكيد|تاكيد|confirm|تمام|موافق/.test(lower)) {\n    const d = session.data;\n    const orderId = 'LAW-' + Date.now().toString(36).toUpperCase();\n    const order = {\n      order_id: orderId, time: new Date().toISOString(), chat_id: chatId,\n      customer_name: d.customer_name || '', phone: d.phone || '', address: d.address || '',\n      size: d.size || '', price: d.price || 0, deposit: (d.price || 0) / 2,\n      remaining: (d.price || 0) / 2, photo_file_id: d.photo_file_id || '',\n      description: d.description || '', status: 'new', notes: '',\n    };\n    const res = await call('addLawhatiOrder', { order });\n    const recorded = !!(res && res.ok && res.recorded);\n    orderInfo = Object.assign({}, order, { recorded });\n    reply = 'تم استلام طلبك 🎨\\nرقم الطلب: ' + orderId + '\\nالمقاس: ' + order.size\n      + ' — الإجمالي ' + order.price + ' جنيه\\nالمقدم المطلوب قبل الشغل: ' + order.deposit\n      + ' جنيه، والباقي ' + order.remaining + ' بعد ما اللوحة تخلص.\\n'\n      + 'Roma هيتواصل معاك لتأكيد المقدم وبدء الشغل.';\n    alertText = '🎨 طلب جديد في لوحتي\\nرقم الطلب: ' + orderId\n      + '\\nالعميل: ' + order.customer_name + '\\nالموبايل: ' + order.phone\n      + '\\nالعنوان: ' + order.address + '\\nالمقاس: ' + order.size + ' — ' + order.price\n      + ' جنيه (مقدم ' + order.deposit + '، باقي ' + order.remaining + ')'\n      + '\\nالرسمة: ' + order.description\n      + (order.photo_file_id ? '\\nphoto_file_id: ' + order.photo_file_id : '\\nمن غير صورة')\n      + '\\nchat_id: ' + chatId\n      + (recorded ? '\\nاتسجل في الشيت ✅' : '\\n⚠️ لسه متسجلش في الشيت (نشر سكربت لوحتي مطلوب)');\n    await clearSession();\n  } else {\n    reply = 'اكتب «تأكيد» لتثبيت الطلب، أو /cancel للإلغاء.';\n  }\n} else if (/سعر|بكام|الأسعار|الاسعار/.test(text)) {\n  reply = PRICES_TEXT;\n} else if (/سلام|أهلا|اهلا|هاي|مرحبا/.test(text)) {\n  reply = WELCOME;\n} else {\n  reply = 'أهلًا بيك 👋 أنا مساعد لوحتي، أقدر أساعدك تطلب لوحة مرسومة وتعرف الأسعار والمقاسات. '\n    + 'سؤالك خارج تخصصي. اكتب /order لبدء طلب أو /prices للأسعار.';\n}\n\nreturn [{ json: {\n  source: input.source, chat_id: chatId, reply,\n  alert_text: alertText, has_alert: !!alertText,\n  order: orderInfo, step: session.step, script_ready: scriptReady,\n} }];\n"
+      },
+      "id": "code-—-lawhati-conversation",
+      "name": "Code — Lawhati Conversation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.source }}",
+              "rightValue": "telegram",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-telegram-source",
+      "name": "IF — Telegram Source",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-reply-to-customer-(lawhati-bot)",
+      "name": "Telegram — Reply to Customer (Lawhati Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Lawhati Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,reply:$json.reply,step:$json.step,order:$json.order,alert_text:$json.alert_text,script_ready:$json.script_ready}) }}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "respond-—-test-json",
+      "name": "Respond — Test JSON",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c2",
+              "leftValue": "={{ $json.has_alert }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-—-has-owner-alert",
+      "name": "IF — Has Owner Alert",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        780,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.alert_text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-alert-roma-(wake-up-bot)",
+      "name": "Telegram — Alert Roma (Wake Up Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        300
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger — Lawhati Bot": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Lawhati Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Normalize Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Normalize Message": {
+      "main": [
+        [
+          {
+            "node": "Code — Lawhati Conversation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Lawhati Conversation": {
+      "main": [
+        [
+          {
+            "node": "IF — Telegram Source",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "IF — Has Owner Alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Telegram Source": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Reply to Customer (Lawhati Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond — Test JSON",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IF — Has Owner Alert": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Alert Roma (Wake Up Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

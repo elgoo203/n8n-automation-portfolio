@@ -1,0 +1,656 @@
+{
+  "name": "Wake Up",
+  "nodes": [
+    {
+      "id": "6ab11a99-fe67-4540-9d59-1613ae047645",
+      "name": "Daily 8am Cairo",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "15380fd7-3272-46dc-be30-d061989d1986",
+      "name": "Run Now Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "morning-assistant-now",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "8ed29243-6737-4203-9b72-2be122873868",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "fe555441-01c7-42a4-a1bc-9ca1c0a68059",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        160
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ed5bd025-d39d-47fc-a407-327507d1e6e2",
+              "name": "city",
+              "type": "string",
+              "value": "Cairo"
+            },
+            {
+              "id": "06ee526f-cd57-4e25-a922-0fe7a5cd8ea1",
+              "name": "timezone",
+              "type": "string",
+              "value": "Africa/Cairo"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "271b0309-ff2f-4eaa-a8b6-fa8dddf5561f",
+      "name": "Fetch Weather",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "url": "https://api.open-meteo.com/v1/forecast?latitude=30.0444&longitude=31.2357&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=Africa%2FCairo&forecast_days=1",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "7387f6cc-bb30-4f00-a69d-f7c0cfd6f6d7",
+      "name": "Format Weather",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  const codes = {0:'صافي ☀️',1:'غائم جزئيًا 🌤️',2:'غائم جزئيًا ⛅',3:'غائم ☁️',45:'ضباب 🌫️',48:'ضباب 🌫️',51:'رذاذ 🌦️',53:'رذاذ 🌦️',55:'رذاذ 🌦️',61:'مطر خفيف 🌧️',63:'مطر 🌧️',65:'مطر غزير 🌧️',80:'زخات مطر 🌦️',81:'زخات مطر 🌦️',82:'زخات غزيرة 🌧️',95:'عواصف رعدية ⛈️'};\n  const cur = d.current, day = d.daily;\n  const rain = day.precipitation_probability_max[0];\n  return [{ json: { section: 'weather', text:\n    '🌤️ طقس القاهرة: ' + (codes[cur.weather_code] || 'حالة ' + cur.weather_code) +\n    '، دلوقتي ' + Math.round(cur.temperature_2m) + '°' +\n    ' (أعلى ' + Math.round(day.temperature_2m_max[0]) + '° / أدنى ' +\n    Math.round(day.temperature_2m_min[0]) + '°)' +\n    (rain != null ? '، احتمال مطر ' + rain + '%' : '') } }];\n} catch (e) {\n  return [{ json: { section: 'weather', text: '🌤️ طقس القاهرة: غير متاح دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "18d4f15c-f891-4916-9915-5a911a245669",
+      "name": "Fetch Prayer Times",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        140
+      ],
+      "parameters": {
+        "url": "https://api.aladhan.com/v1/timingsByCity?city=Cairo&country=Egypt&method=5",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f11f12c4-d217-4bc9-b30c-c8a45c24ca2a",
+      "name": "Format Prayer Times",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        140
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  const t = d.data.timings;\n  const clean = s => String(s).slice(0, 5);\n  return [{ json: { section: 'prayer', text:\n    '🕌 مواقيت الصلاة: الفجر ' + clean(t.Fajr) + '، الظهر ' + clean(t.Dhuhr) +\n    '، العصر ' + clean(t.Asr) + '، المغرب ' + clean(t.Maghrib) +\n    '، العشاء ' + clean(t.Isha) } }];\n} catch (e) {\n  return [{ json: { section: 'prayer', text: '🕌 مواقيت الصلاة: غير متاحة دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "ea8bc743-44cc-4a7f-bf9f-45fd38151e41",
+      "name": "Fetch Currency Rates",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        280
+      ],
+      "parameters": {
+        "url": "https://open.er-api.com/v6/latest/USD",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "e9c30bc6-87b4-421a-8317-dc2c22e457d5",
+      "name": "Format Currency",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        280
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  const egp = d.rates.EGP, eur = d.rates.EUR;\n  return [{ json: { section: 'currency', text:\n    '💱 الدولار: ' + egp.toFixed(2) + ' ج، اليورو: ' + (egp / eur).toFixed(2) + ' ج',\n    usdEgp: egp } }];\n} catch (e) {\n  return [{ json: { section: 'currency',\n    text: '💱 أسعار العملات: غير متاحة دلوقتي', usdEgp: null } }];\n}\n"
+      }
+    },
+    {
+      "id": "1b5a0bbb-3d53-48bb-8691-a3082c411301",
+      "name": "Fetch Bitcoin",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        420
+      ],
+      "parameters": {
+        "url": "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "f3a9384d-ec9d-4453-8180-8c3d84522b75",
+      "name": "Format Bitcoin",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  return [{ json: { section: 'btc', text:\n    '₿ البيتكوين: $' + Number(d.bitcoin.usd).toLocaleString('en-US') } }];\n} catch (e) {\n  return [{ json: { section: 'btc', text: '₿ البيتكوين: غير متاح دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "a4a4cf6b-b3f2-49b9-b05d-2b70134efef5",
+      "name": "Fetch Gold Price",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        490
+      ],
+      "parameters": {
+        "url": "https://api.gold-api.com/price/XAU",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "9f269a98-6ebb-4d6b-a3cd-4a4ea8e5a7de",
+      "name": "Format Gold Price",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        490
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  const ounceUsd = Number(d.price);\n  const rates = await this.helpers.httpRequest({\n    method: 'GET', timeout: 15000,\n    url: 'https://open.er-api.com/v6/latest/USD' });\n  const egp = rates.rates.EGP;\n  if (!(ounceUsd > 0) || !(egp > 0)) throw new Error('bad gold data');\n  const gram21 = ounceUsd / 31.1035 * (21 / 24) * egp;\n  const gram24 = ounceUsd / 31.1035 * egp;\n  return [{ json: { section: 'gold', text:\n    '🥇 الدهب: عيار 21 حوالي ' + Math.round(gram21).toLocaleString('en-US') +\n    ' ج/جرام، عيار 24 حوالي ' + Math.round(gram24).toLocaleString('en-US') +\n    ' ج/جرام (سعر عالمي تقريبي، مش سعر محل)' } }];\n} catch (e) {\n  return [{ json: { section: 'gold', text: '🥇 سعر الدهب: غير متاح دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "a8473d09-8705-403f-a148-af58b6726200",
+      "name": "Fetch Top News IDs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        560
+      ],
+      "parameters": {
+        "url": "https://hacker-news.firebaseio.com/v0/topstories.json",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "8ebf6211-d2af-4019-ae2c-2dd12e14ff5b",
+      "name": "Pick Top 3 News",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        560
+      ],
+      "parameters": {
+        "jsCode": "\ntry {\n  let ids = $input.first().json;\n  if (!Array.isArray(ids)) {\n    ids = $input.all().flatMap(i => {\n      const j = i.json;\n      if (Array.isArray(j)) return j;\n      if (j && typeof j === 'object') return Object.values(j);\n      return [j];\n    });\n  }\n  const top = ids.map(Number).filter(n => n > 0).slice(0, 3);\n  const lines = [];\n  for (const id of top) {\n    const item = await this.helpers.httpRequest({\n      method: 'GET', timeout: 15000,\n      url: 'https://hacker-news.firebaseio.com/v0/item/' + id + '.json'\n    });\n    if (item && item.title) lines.push('• ' + item.title);\n  }\n  if (!lines.length) throw new Error('no stories');\n  return [{ json: { section: 'news',\n    text: '📰 أهم أخبار التقنية (Hacker News):\\n' + lines.join('\\n') } }];\n} catch (e) {\n  return [{ json: { section: 'news', text: '📰 أخبار التقنية: غير متاحة دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "f721354a-a3e0-4a3f-b507-664853943cf9",
+      "name": "Fetch Quote",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        700
+      ],
+      "parameters": {
+        "url": "https://zenquotes.io/api/random",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "0925a2a8-b84b-490b-ac60-d8230a9791a4",
+      "name": "Format Quote",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        700
+      ],
+      "parameters": {
+        "jsCode": "\nconst d = $input.first().json;\ntry {\n  const q = Array.isArray(d) ? d[0] : d;\n  return [{ json: { section: 'quote', text: '💡 حكمة اليوم: \"' + q.q + '\" — ' + q.a } }];\n} catch (e) {\n  return [{ json: { section: 'quote', text: '💡 حكمة اليوم: يوم جديد، فرصة جديدة.' } }];\n}\n"
+      }
+    },
+    {
+      "id": "37e7dda2-f11f-4089-9878-59e9ffa8284e",
+      "name": "Daily Tip",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        770
+      ],
+      "parameters": {
+        "jsCode": "\nconst tips = [\n  'اشرب كوباية مية أول ما تصحى قبل القهوة.',\n  'اكتب أهم 3 حاجات عايز تخلصها النهاردة، وابدأ بأصعب واحدة.',\n  'خد 10 دقايق مشي بعد الأكل، هتفرق في طاقتك طول اليوم.',\n  'راجع مصاريف امبارح دقيقة واحدة، هتعرف فلوسك راحت فين.',\n  'اقفل إشعارات الموبايل ساعة واحدة واشتغل بتركيز.',\n  'نام بدري نص ساعة النهاردة، جسمك هيشكرك بكرة.',\n  'كلّم حد من أهلك أو صاحبك القديم، مكالمة قصيرة بتفرق.',\n  'نضّف سطح مكتبك 5 دقايق، المكان المرتب بيصفّي الذهن.',\n  'وفّر مبلغ صغير النهاردة مهما كان بسيط، العادة أهم من الرقم.',\n  'اتعلم حاجة جديدة 15 دقيقة بس، التراكم بيصنع الفرق.',\n  'خليك بعيد عن الموبايل أول ساعة بعد ما تصحى.',\n  'راجع هدفك الكبير واعمل خطوة صغيرة ناحيته النهاردة.',\n  'اشكر حد ساعدك، كلمة بسيطة بتفتح أبواب.',\n  'جهّز هدومك وحاجتك من بالليل عشان صباحك يبقى أهدى.',\n  'خد نفس عميق واهدى قبل ما ترد على أي رسالة مضايقاك.',\n  'قارن نفسك بنفسك امبارح، مش بحد تاني.',\n  'اعمل نسخة احتياطية من ملفاتك المهمة النهاردة.',\n  'خفف سكر في مشروباتك النهاردة على قد ما تقدر.',\n  'اقرأ 5 صفحات من كتاب قبل ما تنام.',\n  'رتب أولوياتك: اللي يتعمل النهاردة غير اللي ممكن يستنى.',\n  'امشِ وانت بتتكلم في التليفون بدل ما تقعد.',\n  'راجع اشتراكاتك واقفل اللي مش بتستخدمه.',\n  'خلي أكلك أخف في العشا عشان تنام أحسن.',\n  'دوّن فكرة واحدة جت في بالك، ممكن تبقى مشروع بكرة.',\n  'اتأكد إن موبايلك واللابتوب مشحونين قبل ما تخرج.',\n  'اسمع أكتر ما تتكلم النهاردة، هتتعلم حاجات جديدة.',\n  'حط لنفسك وقت محدد للسوشيال ميديا والتزم بيه.',\n  'اعمل حاجة صغيرة لحد من غير ما يستناها.',\n  'راجع جدولك لبكرة قبل ما تنام عشان تصحى جاهز.',\n  'متأجلش الحاجة اللي بتاخد أقل من دقيقتين، اعملها دلوقتي.'\n];\nconst now = new Date(new Date().toLocaleString('en-US', { timeZone: 'Africa/Cairo' }));\nconst start = new Date(now.getFullYear(), 0, 0);\nconst dayOfYear = Math.floor((now - start) / 86400000);\nreturn [{ json: { section: 'tip',\n  text: '📌 نصيحة اليوم: ' + tips[dayOfYear % tips.length] } }];\n"
+      }
+    },
+    {
+      "id": "3ea0972d-e721-4fd3-a319-fcc88cc19c96",
+      "name": "Services Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        840
+      ],
+      "parameters": {
+        "jsCode": "\ntry {\n  const state = await this.helpers.httpRequest({\n    method: 'POST', url: 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec', json: true, timeout: 60000,\n    headers: { 'Content-Type': 'application/json' },\n    body: { source: 'uptime-monitor', key: 'YOUR_MONITOR_KEY', action: 'getState' }\n  });\n  const services = (state.services || []).filter(s =>\n    String(s.enabled).toUpperCase() === 'TRUE' && s.name);\n  const checks = state.checks || [];\n  const lines = services.map(s => {\n    const mine = checks.filter(c => c.service === s.name);\n    const last = mine[mine.length - 1];\n    if (!last) return '• ' + s.name + ': لسه مفيش فحص';\n    const ok = String(last.ok).toUpperCase() === 'TRUE';\n    return (ok ? '🟢 ' : '🔴 ') + s.name + ' (HTTP ' + last.status_code +\n      '، ' + last.response_ms + 'ms)';\n  });\n  return [{ json: { section: 'services',\n    text: '🖥️ حالة خدماتك:\\n' + lines.join('\\n') } }];\n} catch (e) {\n  return [{ json: { section: 'services',\n    text: '🖥️ حالة الخدمات: غير متاحة دلوقتي' } }];\n}\n"
+      }
+    },
+    {
+      "id": "bcfdcf16-5c57-498c-8aaf-4a19bace18bc",
+      "name": "Merge All Sections",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        960,
+        420
+      ],
+      "parameters": {
+        "mode": "append",
+        "numberInputs": 9,
+        "options": {}
+      }
+    },
+    {
+      "id": "e3b9d74f-e069-4663-9a27-2c0610d00161",
+      "name": "Build Morning Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        420
+      ],
+      "parameters": {
+        "jsCode": "\nconst sections = {};\nfor (const item of $input.all()) sections[item.json.section] = item.json.text;\nconst order = ['weather', 'prayer', 'currency', 'gold', 'btc', 'news', 'services', 'quote', 'tip'];\nconst dateStr = new Date().toLocaleDateString('ar-EG', {\n  timeZone: 'Africa/Cairo', weekday: 'long', day: 'numeric', month: 'long' });\nconst parts = ['☀️ Wake Up — صباح الخير يا يوسف — ' + dateStr];\nfor (const key of order) if (sections[key]) parts.push(sections[key]);\nlet text = parts.join('\\n\\n');\nif (text.length > 3900) text = text.slice(0, 3900) + '…';\nreturn [{ json: { text } }];\n"
+      }
+    },
+    {
+      "id": "099c548e-f1a7-46e7-916a-51ce2d2ba3c4",
+      "name": "Send to Youssef",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1440,
+        420
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Daily 8am Cairo": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Now Webhook": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Fetch Weather",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Prayer Times",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Currency Rates",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Bitcoin",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Gold Price",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Top News IDs",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Fetch Quote",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Daily Tip",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Services Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Weather": {
+      "main": [
+        [
+          {
+            "node": "Format Weather",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Prayer Times": {
+      "main": [
+        [
+          {
+            "node": "Format Prayer Times",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Currency Rates": {
+      "main": [
+        [
+          {
+            "node": "Format Currency",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Bitcoin": {
+      "main": [
+        [
+          {
+            "node": "Format Bitcoin",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Gold Price": {
+      "main": [
+        [
+          {
+            "node": "Format Gold Price",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Top News IDs": {
+      "main": [
+        [
+          {
+            "node": "Pick Top 3 News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Quote": {
+      "main": [
+        [
+          {
+            "node": "Format Quote",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Weather": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Prayer Times": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Format Currency": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Format Bitcoin": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Format Gold Price": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 4
+          }
+        ]
+      ]
+    },
+    "Pick Top 3 News": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 5
+          }
+        ]
+      ]
+    },
+    "Format Quote": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 6
+          }
+        ]
+      ]
+    },
+    "Daily Tip": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 7
+          }
+        ]
+      ]
+    },
+    "Services Status": {
+      "main": [
+        [
+          {
+            "node": "Merge All Sections",
+            "type": "main",
+            "index": 8
+          }
+        ]
+      ]
+    },
+    "Merge All Sections": {
+      "main": [
+        [
+          {
+            "node": "Build Morning Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Morning Message": {
+      "main": [
+        [
+          {
+            "node": "Send to Youssef",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

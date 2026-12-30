@@ -1,0 +1,118 @@
+{
+  "name": "Booking Assistant — تذكير قبل المعاد بساعتين",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 30
+            }
+          ]
+        }
+      },
+      "id": "every-30-minutes",
+      "name": "Every 30 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "booking-reminder-test",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-—-reminder-test-(post)",
+      "name": "Webhook — Reminder Test (POST)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        220
+      ],
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst APPS_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst KEY = 'YOUR_MONITOR_KEY';\nasync function script(action, extra) {\n  try {\n    const res = await this.helpers.httpRequest({\n      method: 'POST', url: APPS_URL, json: true, timeout: 20000,\n      body: Object.assign({ source: 'booking', key: KEY, action }, extra || {}),\n    });\n    return (typeof res === 'string') ? JSON.parse(res) : res;\n  } catch (e) { return { ok: false, error: String((e && (e.code || e.message)) || e) }; }\n}\nconst call = (action, extra) => script.call(this, action, extra);\nconst res = await call('getBookings', { status: 'confirmed' });\nconst bookings = (res && res.ok && Array.isArray(res.bookings)) ? res.bookings : [];\nconst now = Date.now();\nconst out = [];\nfor (const b of bookings) {\n  if (b.reminded === true || String(b.reminded) === 'TRUE') continue;\n  // Booking date/time_slot are Cairo wall time; Cairo is UTC+2 year-round now.\n  const when = Date.parse(String(b.date) + 'T' + String(b.time_slot) + ':00+02:00');\n  if (!when) continue;\n  const diffMin = (when - now) / 60000;\n  if (diffMin > 0 && diffMin <= 120) {\n    await call('updateBooking', { booking_id: b.booking_id, updates: { reminded: true } });\n    out.push({ json: {\n      chat_id: String(b.chat_id),\n      booking_id: b.booking_id,\n      text: '⏰ تذكير بمعادك في عيادة النور\\nرقم الحجز: ' + b.booking_id\n        + '\\nالخدمة: ' + b.service + '\\nاليوم: ' + b.date + ' الساعة ' + b.time_slot\n        + '\\nمستنيينك، ولو عايز تلغي اكتب /cancel.',\n    }});\n  }\n}\nreturn out;\n"
+      },
+      "id": "code-—-find-due-reminders",
+      "name": "Code — Find Due Reminders",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        280,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "telegram-—-send-reminder-(booking-bot)",
+      "name": "Telegram — Send Reminder (Booking Bot)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        560,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Booking Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 30 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Due Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook — Reminder Test (POST)": {
+      "main": [
+        [
+          {
+            "node": "Code — Find Due Reminders",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code — Find Due Reminders": {
+      "main": [
+        [
+          {
+            "node": "Telegram — Send Reminder (Booking Bot)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

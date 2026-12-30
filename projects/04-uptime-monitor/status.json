@@ -1,0 +1,91 @@
+{
+  "name": "Uptime Monitor — أمر /status",
+  "nodes": [
+    {
+      "id": "60569375-4934-4780-9caf-339a791af388",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "264b7430-59ad-4946-910d-fe93960d26b0",
+      "name": "Build Status",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ],
+      "parameters": {
+        "jsCode": "\nconst SCRIPT_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst MONITOR_KEY = 'YOUR_MONITOR_KEY';\nconst helpers = this.helpers;\nasync function scriptCall(payload) {\n  const data = await helpers.httpRequest({\n    method: 'POST', url: SCRIPT_URL, json: true, timeout: 60000,\n    headers: { 'Content-Type': 'application/json' },\n    body: Object.assign({ source: 'uptime-monitor', key: MONITOR_KEY }, payload)\n  });\n  if (!data.ok) throw new Error('Apps Script: ' + (data.error || 'unknown'));\n  return data;\n}\n\nconst msg = $input.first().json.message || {};\n// Filter on the sender's account, not the chat: Youssef may send /status\n// from the kitchen group (chat YOUR_TELEGRAM_GROUP_CHAT_ID) as well as his private chat.\nconst fromId = String((msg.from || {}).id || '');\nconst replyChatId = String((msg.chat || {}).id || 'YOUR_TELEGRAM_CHAT_ID');\nconst text = String(msg.text || '').trim();\nif (fromId !== 'YOUR_TELEGRAM_CHAT_ID' || !text.startsWith('/status')) return [];\n\nconst state = await scriptCall({ action: 'getState' });\nconst services = (state.services || []).filter(s =>\n  String(s.enabled).toUpperCase() === 'TRUE');\nconst open = {};\n(state.incidents || []).forEach(i => { if (!i.closed_at) open[i.service] = i; });\n\nconst lines = ['📊 حالة الخدمات:'];\nfor (const svc of services) {\n  const mine = (state.checks || []).filter(c => c.service === svc.name);\n  const last = mine[mine.length - 1];\n  if (!last) { lines.push('⚪ ' + svc.name + ' — لسه مفيش فحص'); continue; }\n  const ok = String(last.ok).toUpperCase() === 'TRUE';\n  lines.push((open[svc.name] ? '🔴' : ok ? '🟢' : '🟡') + ' ' + svc.name +\n    ' — HTTP ' + last.status_code + '، ' + last.response_ms + 'ms' +\n    (open[svc.name] ? ' (عطل مفتوح من ' + open[svc.name].opened_at + ')' : ''));\n}\nreturn [{ json: { text: lines.join('\\n'), replyChatId } }];\n"
+      }
+    },
+    {
+      "id": "0024bc13-70c5-4a9d-901a-bad59f4a13b4",
+      "name": "Reply Status",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        0
+      ],
+      "parameters": {
+        "chatId": "={{ $json.replyChatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Build Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Status": {
+      "main": [
+        [
+          {
+            "node": "Reply Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}

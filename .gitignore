@@ -1,0 +1,8 @@
+.env
+*.env
+*token*
+*secret*
+.monitor-key
+apps-script-url.txt
+*-live.json
+*-export.json

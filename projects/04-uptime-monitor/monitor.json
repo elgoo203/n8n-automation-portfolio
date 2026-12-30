@@ -1,0 +1,138 @@
+{
+  "name": "Uptime Monitor — فحص كل 5 دقايق",
+  "nodes": [
+    {
+      "id": "866de17a-64c4-4a02-8e5a-686aaf1745f4",
+      "name": "Every 5 Minutes",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 5
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "abcbcd61-e738-4b91-8e5e-390ca167125b",
+      "name": "Manual Test",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        160
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "2cce7662-c20a-4bfb-a4b1-48077d7ce8cd",
+      "name": "Run Now Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        320
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "uptime-check-now",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "YOUR_WEBHOOK_ID"
+    },
+    {
+      "id": "98f08886-1e1e-4c0c-86fa-812d3a84db0c",
+      "name": "Check Services",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        80
+      ],
+      "parameters": {
+        "jsCode": "\nconst SCRIPT_URL = 'https://script.google.com/macros/s/YOUR_DEPLOYMENT_ID/exec';\nconst MONITOR_KEY = 'YOUR_MONITOR_KEY';\nconst helpers = this.helpers;\nasync function scriptCall(payload) {\n  const data = await helpers.httpRequest({\n    method: 'POST', url: SCRIPT_URL, json: true, timeout: 60000,\n    headers: { 'Content-Type': 'application/json' },\n    body: Object.assign({ source: 'uptime-monitor', key: MONITOR_KEY }, payload)\n  });\n  if (!data.ok) throw new Error('Apps Script: ' + (data.error || 'unknown'));\n  return data;\n}\n\nfunction analyze(status, error) {\n  const e = (error || '').toLowerCase();\n  if (e.includes('enotfound') || e.includes('getaddrinfo') || e.includes('dns'))\n    return { cause: 'مشكلة DNS — الدومين مش بيتحل لعنوان', step: 'اتأكد إن الدومين مكتوب صح وإن إعدادات الـDNS شغالة' };\n  if (e.includes('abort') || e.includes('timeout') || e.includes('timed out'))\n    return { cause: 'Timeout — السيرفر مبيردش في الوقت المحدد', step: 'افتح الرابط يدويًا وشوف السيرفر بيرد أصلًا ولا معلّق، وراجع الحمل عليه' };\n  if (e.includes('econnrefused') || e.includes('refused'))\n    return { cause: 'السيرفر رافض الاتصال — الخدمة غالبًا واقفة', step: 'اتأكد إن الخدمة/الكونتينر شغال وأعد تشغيله لو واقف' };\n  if (e.includes('cert') || e.includes('ssl') || e.includes('tls'))\n    return { cause: 'مشكلة شهادة SSL', step: 'راجع صلاحية شهادة الـSSL وجدّدها لو منتهية' };\n  if (status >= 500)\n    return { cause: 'خطأ سيرفر (' + status + ') — الخدمة شغالة بس بتقع من جوه', step: 'راجع لوج السيرفر/التطبيق وقت العطل' };\n  if (status >= 400)\n    return { cause: 'خطأ طلب (' + status + ') — الرابط أو الصلاحيات فيها مشكلة', step: 'اتأكد إن الـURL صح وإن الصفحة مش محتاجة تسجيل دخول' };\n  return { cause: 'سبب غير واضح (' + (error || status) + ')', step: 'افتح الرابط يدويًا من المتصفح وشوف بيظهر إيه' };\n}\n\nconst state = await scriptCall({ action: 'getState' });\nconst services = (state.services || []).filter(s =>\n  String(s.enabled).toUpperCase() === 'TRUE' && s.name && s.url);\nconst prevChecks = state.checks || [];\nconst openIncidents = {};\n(state.incidents || []).forEach(i => {\n  if (!i.closed_at) openIncidents[i.service] = i;\n});\n\nconst now = new Date();\nconst checks = [];\nconst alerts = [];\n\nfor (const svc of services) {\n  const start = Date.now();\n  let status = 0, error = '';\n  try {\n    const res = await helpers.httpRequest({\n      method: 'GET', url: svc.url, timeout: 15000,\n      returnFullResponse: true, ignoreHttpStatusErrors: true, maxRedirects: 0\n    });\n    status = res.statusCode;\n  } catch (err) {\n    if (err && err.response && err.response.statusCode) {\n      status = err.response.statusCode;\n    } else {\n      error = String((err && (err.code || (err.cause && err.cause.code))) ||\n        (err && err.message) || err);\n      if (/timeout|timed out|ETIMEDOUT|ECONNABORTED/i.test(error)) error = 'timeout';\n    }\n  }\n  const ms = Date.now() - start;\n  const ok = status > 0 && status < 400;\n  checks.push({\n    time: now.toISOString(), service: svc.name,\n    status_code: status, response_ms: ms, ok: ok ? 'TRUE' : 'FALSE', error\n  });\n\n  // consecutive failures including this one, from sheet history\n  let streak = ok ? 0 : 1;\n  if (!ok) {\n    const mine = prevChecks.filter(c => c.service === svc.name);\n    for (let i = mine.length - 1; i >= 0; i--) {\n      if (String(mine[i].ok).toUpperCase() === 'TRUE') break;\n      streak++;\n    }\n  }\n\n  const open = openIncidents[svc.name];\n  if (!ok && streak >= 2 && !open) {\n    const a = analyze(status, error);\n    const id = 'INC-' + now.getTime().toString(36).toUpperCase();\n    await scriptCall({ action: 'openIncident', id, service: svc.name,\n      opened_at: now.toISOString(), cause: a.cause });\n    alerts.push({ json: { text:\n      '🔴 خدمة واقعة: ' + svc.name + '\\n' +\n      'الرابط: ' + svc.url + '\\n' +\n      'فشلت ' + streak + ' مرات ورا بعض (آخر حالة: ' +\n        (status ? 'HTTP ' + status : error) + '، زمن الرد ' + ms + 'ms)\\n' +\n      '🧠 تحليل ذكي — السبب المحتمل: ' + a.cause + '\\n' +\n      'أول خطوة للفحص: ' + a.step + '\\n' +\n      'Incident: ' + id } });\n  } else if (ok && open) {\n    const opened = new Date(open.opened_at).getTime();\n    const durationMin = Math.max(1, Math.round((now.getTime() - opened) / 60000));\n    await scriptCall({ action: 'closeIncident', id: open.id,\n      closed_at: now.toISOString(), duration_min: durationMin });\n    alerts.push({ json: { text:\n      '🟢 الخدمة رجعت: ' + svc.name + '\\n' +\n      'مدة العطل: ' + durationMin + ' دقيقة\\n' +\n      'الحالة دلوقتي: HTTP ' + status + '، زمن الرد ' + ms + 'ms\\n' +\n      'Incident اتقفل: ' + open.id } });\n  }\n}\n\nawait scriptCall({ action: 'logChecks', checks });\nreturn alerts;\n"
+      }
+    },
+    {
+      "id": "3ff6894f-1c42-4f39-9bc8-5a008b2e5719",
+      "name": "Send Alert to Youssef",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        520,
+        80
+      ],
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": "YOUR_CREDENTIAL_ID",
+          "name": "Restaurant Orders Bot"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every 5 Minutes": {
+      "main": [
+        [
+          {
+            "node": "Check Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test": {
+      "main": [
+        [
+          {
+            "node": "Check Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Now Webhook": {
+      "main": [
+        [
+          {
+            "node": "Check Services",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Services": {
+      "main": [
+        [
+          {
+            "node": "Send Alert to Youssef",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "errorWorkflow": "uptimeError00001"
+  }
+}
